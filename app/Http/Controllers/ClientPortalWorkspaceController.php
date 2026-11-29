@@ -17,7 +17,9 @@ use Illuminate\View\View;
 
 class ClientPortalWorkspaceController extends Controller
 {
-    public function __construct(private ClientPortalDatabase $databases) {}
+    public function __construct(
+        private ClientPortalDatabase $databases,
+    ) {}
 
     public function page(Request $request): View
     {
@@ -27,7 +29,6 @@ class ClientPortalWorkspaceController extends Controller
         $rows = collect();
         $accountTypes = $database->table('account_types')->orderBy('name_en')->get();
         $accounts = $database->table('accounts')->where('is_active', true)->orderBy('name_ur')->get();
-        $items = $database->table('items')->where('is_active', true)->orderBy('name_ur')->get();
         $recoveryGroups = $database->table('recovery_groups')->where('is_active', true)->orderBy('name_ur')->get();
         $settings = $database->table('settings')->pluck('value', 'key');
 
@@ -37,8 +38,6 @@ class ClientPortalWorkspaceController extends Controller
             'items.create' => 'نئی جنس',
             'bills.index' => 'تمام بل',
             'bills.sale' => 'سیل مال بل',
-            'bills.khareed' => 'خرید بل',
-            'bills.customer' => 'کسٹمر خرید',
             'vouchers.debit' => 'بنام رقم',
             'vouchers.credit' => 'جمع رقم',
             'vouchers.agrai' => 'وصولی رقم',
@@ -66,25 +65,23 @@ class ClientPortalWorkspaceController extends Controller
                     'a.phone',
                     'a.is_active',
                 ]);
-        } elseif (in_array($page, ['bills.index', 'bills.sale', 'bills.khareed', 'bills.customer'], true)) {
-            $billQuery = $database->table('bills as b')
+        } elseif ($page === 'bills.index') {
+            $rows = $database->table('bills as b')
                 ->leftJoin('accounts as a', 'a.id', '=', 'b.party_account_id')
                 ->leftJoin('items as i', 'i.id', '=', 'b.item_id')
+                ->where('b.bill_type', 1)
+                ->where('b.status', '!=', 'reversed')
                 ->orderByDesc('b.bill_date')
-                ->orderByDesc('b.id');
-
-            if ($page !== 'bills.index') {
-                $billQuery->where('b.bill_type', $this->billType($page));
-            }
-
-            $rows = $billQuery->limit(100)->get([
-                'b.inv_no',
-                'b.bill_date',
-                'b.bill_type',
-                'a.name_ur as party_name',
-                'i.name_ur as item_name',
-                'b.status',
-            ]);
+                ->orderByDesc('b.id')
+                ->limit(100)
+                ->get([
+                    'b.inv_no',
+                    'b.bill_date',
+                    'b.bill_type',
+                    'a.name_ur as party_name',
+                    'i.name_ur as item_name',
+                    'b.status',
+                ]);
         } elseif (str_starts_with($page, 'vouchers.')) {
             $voucherType = substr($page, strlen('vouchers.'));
             $rows = $database->table('vouchers as v')
@@ -192,7 +189,6 @@ class ClientPortalWorkspaceController extends Controller
             'rows' => $rows,
             'accountTypes' => $accountTypes,
             'accounts' => $accounts,
-            'items' => $items,
             'recoveryGroups' => $recoveryGroups,
             'settings' => $settings,
             'aiConfigured' => filled($client->ai_api_key),
@@ -258,63 +254,6 @@ class ClientPortalWorkspaceController extends Controller
 
         return redirect()->route('client.portal.items.create', ['slug' => $client->slug])
             ->with('success', 'جنس کامیابی سے محفوظ ہوگئی۔');
-    }
-
-    public function storeBill(Request $request): RedirectResponse
-    {
-        $client = $this->client($request);
-        $database = $this->databases->connection($client);
-        $billType = (int) $request->route('billType');
-        $documentType = match ($billType) {
-            1 => 'sale_maal',
-            2 => 'khareed',
-            3 => 'customer_kharid',
-            default => abort(404),
-        };
-        $validated = $request->validate([
-            'bill_date' => ['required', 'date'],
-            'party_account_id' => ['nullable', 'integer', 'exists:client_portal.accounts,id'],
-            'customer_account_id' => ['required', 'integer', 'exists:client_portal.accounts,id'],
-            'item_id' => ['required', 'integer', 'exists:client_portal.items,id'],
-            'nag' => ['required', 'numeric', 'min:0'],
-            'wazan' => ['nullable', 'numeric', 'min:0'],
-            'rate' => ['required', 'numeric', 'min:0'],
-            'marka' => ['nullable', 'string', 'max:255'],
-            'vehicle_no' => ['nullable', 'string', 'max:255'],
-            'container_no' => ['nullable', 'string', 'max:255'],
-        ]);
-
-        $database->transaction(function () use ($database, $validated, $billType, $documentType): void {
-            $invoiceNumber = $this->nextDocumentNumber($database, 'bill:'.$documentType);
-            $billId = $database->table('bills')->insertGetId([
-                'inv_no' => $invoiceNumber,
-                'bill_type' => $billType,
-                'bill_date' => $validated['bill_date'],
-                'party_account_id' => $validated['party_account_id'] ?? null,
-                'item_id' => $validated['item_id'],
-                'marka' => $validated['marka'] ?? null,
-                'vehicle_no' => $validated['vehicle_no'] ?? null,
-                'container_no' => $validated['container_no'] ?? null,
-                'lot_nag' => $validated['nag'],
-                'status' => 'pending',
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-
-            $database->table('bill_lines')->insert([
-                'bill_id' => $billId,
-                'customer_account_id' => $validated['customer_account_id'],
-                'item_id' => $validated['item_id'],
-                'line_date' => $validated['bill_date'],
-                'nag' => $validated['nag'],
-                'wazan' => $validated['wazan'] ?? null,
-                'rate' => $validated['rate'],
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-        });
-
-        return back()->with('success', 'بل بطور زیرِ التوا محفوظ ہوگیا۔');
     }
 
     public function storeVoucher(Request $request): RedirectResponse
@@ -527,16 +466,6 @@ class ClientPortalWorkspaceController extends Controller
         return $client;
     }
 
-    private function billType(string $page): int
-    {
-        return match ($page) {
-            'bills.sale' => 1,
-            'bills.khareed' => 2,
-            'bills.customer' => 3,
-            default => abort(404),
-        };
-    }
-
     private function nextDocumentNumber(Connection $database, string $documentType): string
     {
         $sequence = $database->table('doc_sequences')
@@ -566,8 +495,6 @@ class ClientPortalWorkspaceController extends Controller
             'accounts.create' => 'client.portal.accounts.store',
             'items.create' => 'client.portal.items.store',
             'bills.sale' => 'client.portal.bills.sale.store',
-            'bills.khareed' => 'client.portal.bills.khareed.store',
-            'bills.customer' => 'client.portal.bills.customer.store',
             'vouchers.debit' => 'client.portal.vouchers.debit.store',
             'vouchers.credit' => 'client.portal.vouchers.credit.store',
             'vouchers.agrai' => 'client.portal.vouchers.agrai.store',

@@ -67,24 +67,6 @@
         </div><div class="actions"><button type="submit">جنس محفوظ کریں</button></div>
       </form>
     </section>
-  @elseif (str_starts_with($page, 'bills.') && $page !== 'bills.index')
-    <section class="card">
-      <p class="muted">یہ بل پہلے زیرِ التوا محفوظ ہوگا؛ اس مرحلے پر لیجر میں اندراج نہیں ہوگا۔</p>
-      <form method="POST" action="{{ route($postRoute, ['slug' => $client->slug]) }}">@csrf
-        <div class="grid">
-          <label>تاریخ<input type="date" name="bill_date" value="{{ old('bill_date', now()->toDateString()) }}" required></label>
-          <label>پارٹی اکاؤنٹ<select name="party_account_id"><option value="">منتخب کریں</option>@foreach ($accounts as $account)<option value="{{ $account->id }}">{{ $account->name_ur }} ({{ $account->code }})</option>@endforeach</select></label>
-          <label>کسٹمر اکاؤنٹ<select name="customer_account_id" required><option value="">منتخب کریں</option>@foreach ($accounts as $account)<option value="{{ $account->id }}">{{ $account->name_ur }} ({{ $account->code }})</option>@endforeach</select></label>
-          <label>جنس<select name="item_id" required><option value="">منتخب کریں</option>@foreach ($items as $item)<option value="{{ $item->id }}">{{ $item->name_ur }}</option>@endforeach</select></label>
-          <label>نگ<input type="number" name="nag" min="0" step="0.01" value="{{ old('nag', 0) }}" required></label>
-          <label>وزن<input type="number" name="wazan" min="0" step="0.01" value="{{ old('wazan') }}"></label>
-          <label>ریٹ<input type="number" name="rate" min="0" step="0.01" value="{{ old('rate', 0) }}" required></label>
-          <label>مارکہ<input name="marka" value="{{ old('marka') }}"></label>
-          <label>گاڑی نمبر<input name="vehicle_no" value="{{ old('vehicle_no') }}"></label>
-          <label>کنٹینر نمبر<input name="container_no" value="{{ old('container_no') }}"></label>
-        </div><div class="actions"><button type="submit">زیرِ التوا بل محفوظ کریں</button><a class="button" href="{{ route('client.portal.bills.index', ['slug' => $client->slug]) }}">تمام بل</a></div>
-      </form>
-    </section>
   @elseif (str_starts_with($page, 'vouchers.'))
     <section class="card">
       <form method="POST" action="{{ route($postRoute, ['slug' => $client->slug]) }}">@csrf
@@ -145,7 +127,7 @@
     </section>
   @endif
 
-  @if ($rows->isNotEmpty())
+  @if (->isNotEmpty())
     <section class="card table-wrap">
       <table>
         <thead><tr>@foreach (array_keys((array) $rows->first()) as $column)<th>{{ str_replace('_', ' ', $column) }}</th>@endforeach</tr></thead>
