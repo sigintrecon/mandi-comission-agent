@@ -11,7 +11,7 @@ class BillLedgerPoster
     public function post(Connection $database, int $billId): void
     {
         $bill = $database->table('bills')->where('id', $billId)->first();
-        if (! $bill || ! in_array((int) $bill->bill_type, [1, 2], true)) {
+        if (! $bill || (int) $bill->bill_type !== 1) {
             return;
         }
 
@@ -19,65 +19,61 @@ class BillLedgerPoster
         $charges = $database->table('bill_charges as charges')
             ->join('charge_heads as heads', 'heads.id', '=', 'charges.charge_head_id')
             ->where('charges.bill_id', $billId)
-            ->get([
-                'heads.account_id', 'heads.name_en', 'charges.amount',
-            ]);
+            ->get(['heads.account_id', 'heads.name_en', 'charges.amount']);
 
         $entries = [];
         $partyAmount = 0.0;
         $laganaAmount = 0.0;
-        $differenceAmount = 0.0;
+        $diffAmount = 0.0;
         $expenseAmount = 0.0;
         $narration = 'Bill '.$bill->inv_no;
 
         foreach ($lines as $line) {
             $partyAmount += (float) $line->party_amount;
             $laganaAmount += (float) $line->lagana_amount;
-            $differenceAmount += (float) $line->diff_amount;
+            $diffAmount += (float) $line->diff_amount;
 
-            if ((int) $bill->bill_type === 1) {
+            if ($line->customer_account_id) {
                 $this->appendEntry($entries, (int) $line->customer_account_id, (float) $line->cust_amount, 'debit', $narration);
             }
         }
 
         foreach ($charges as $charge) {
             $amount = (float) $charge->amount;
+            if ($amount <= 0) {
+                continue;
+            }
             $expenseAmount += $amount;
             $this->appendEntry($entries, (int) $charge->account_id, $amount, 'credit', $narration.' - '.$charge->name_en);
         }
 
         $safiAmount = round($partyAmount - $expenseAmount, 2);
 
-        if ((int) $bill->bill_type === 1) {
-            $this->appendSignedEntry($entries, (int) $bill->party_account_id, $safiAmount, 'credit', $narration.' - Safi');
+        $this->appendSignedEntry($entries, (int) $bill->party_account_id, $safiAmount, 'credit', $narration.' - Beopari Safi');
 
-            if ($laganaAmount > 0) {
-                $laganaAccountId = $this->roleAccountId($database, 'lagana', '4009');
-                $this->appendEntry($entries, $laganaAccountId, $laganaAmount, 'credit', $narration.' - Lagana');
-            }
-
-            if ($differenceAmount !== 0.0) {
-                $differenceAccountId = $this->roleAccountId($database, 'difference', '4008');
-                $this->appendEntry(
-                    $entries,
-                    $differenceAccountId,
-                    abs($differenceAmount),
-                    $differenceAmount > 0 ? 'credit' : 'debit',
-                    $narration.' - Difference'
-                );
-            }
-        } else {
-            $purchaseAccountId = $this->roleAccountId($database, 'sale_purchase', '4011');
-            $this->appendEntry($entries, $purchaseAccountId, $partyAmount, 'debit', $narration.' - Goods');
-            $this->appendSignedEntry($entries, (int) $bill->party_account_id, $safiAmount, 'credit', $narration.' - Supplier');
+        if ($laganaAmount > 0) {
+            $laganaId = $this->roleAccountId($database, 'lagana', '3');
+            $this->appendEntry($entries, $laganaId, $laganaAmount, 'credit', $narration.' - Lagana');
         }
 
+        if ($diffAmount !== 0.0) {
+            $diffId = $this->roleAccountId($database, 'difference', '4');
+            $this->appendEntry(
+                $entries,
+                $diffId,
+                abs($diffAmount),
+                $diffAmount > 0 ? 'credit' : 'debit',
+                $narration.' - Difference',
+            );
+        }
+
+        // Balance check
         $debitTotal = round(array_sum(array_column($entries, 'debit')), 2);
         $creditTotal = round(array_sum(array_column($entries, 'credit')), 2);
 
         if (abs($debitTotal - $creditTotal) > 0.01) {
             throw ValidationException::withMessages([
-                'ledger' => 'اس بل کی رقم متوازن نہیں، محفوظ نہیں کیا گیا۔ اکاؤنٹس اور ریٹس چیک کریں۔',
+                'ledger' => 'اس بل کی رقم متوازن نہیں، محفوظ نہیں کیا گیا۔ اکاؤنٹس اور ریٹس چیک کریں۔ (DR:'.$debitTotal.' CR:'.$creditTotal.')',
             ]);
         }
 
@@ -151,13 +147,37 @@ class BillLedgerPoster
         }
     }
 
+    // ── Nag tracking for completion status ───────────────────────
+    public function recalculateNagSold(Connection $database, int $billId): void
+    {
+        $customerSaleNag = $database->table('customer_bill_sales')
+            ->where('bill_id', $billId)
+            ->sum('nag');
+        $nagSold = (float) $customerSaleNag;
+
+        $sourceBill = $database->table('bills')
+            ->where('id', $billId)
+            ->first(['bill_type', 'lot_nag']);
+        abort_unless($sourceBill !== null, 404);
+        $nagSold += (float) $database->table('bill_lines')
+            ->where('bill_id', $billId)
+            ->sum('nag');
+
+        $attributes = [
+            'nag_sold' => $nagSold,
+            'updated_at' => now(),
+        ];
+
+        $database->table('bills')->where('id', $billId)->update($attributes);
+    }
+
+    // ── Helpers ───────────────────────────────────────────────────
     private function roleAccountId(Connection $database, string $roleKey, string $fallbackCode): int
     {
         $accountId = $database->table('account_roles')->where('role_key', $roleKey)->value('account_id');
         if (! $accountId) {
             $accountId = $database->table('accounts')->where('code', $fallbackCode)->value('id');
         }
-
         if (! $accountId) {
             throw ValidationException::withMessages([
                 'ledger' => 'اکاؤنٹ رول '.$roleKey.' سیٹ نہیں ہے۔ پہلے متعلقہ سسٹم اکاؤنٹ بنائیں۔',
@@ -167,14 +187,12 @@ class BillLedgerPoster
         return (int) $accountId;
     }
 
-    /** @param array<int, array{account_id:int,debit:float,credit:float,narration:string}> $entries */
     private function appendEntry(array &$entries, int $accountId, float $amount, string $side, string $narration): void
     {
         $amount = round($amount, 2);
         if ($amount <= 0) {
             return;
         }
-
         $entries[] = [
             'account_id' => $accountId,
             'debit' => $side === 'debit' ? $amount : 0,
@@ -183,13 +201,11 @@ class BillLedgerPoster
         ];
     }
 
-    /** @param array<int, array{account_id:int,debit:float,credit:float,narration:string}> $entries */
     private function appendSignedEntry(array &$entries, int $accountId, float $amount, string $normalSide, string $narration): void
     {
         $side = $amount < 0
             ? ($normalSide === 'credit' ? 'debit' : 'credit')
             : $normalSide;
-
         $this->appendEntry($entries, $accountId, abs($amount), $side, $narration);
     }
 }

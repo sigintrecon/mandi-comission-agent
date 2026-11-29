@@ -196,7 +196,7 @@
           <div class="bill-heading">
             <strong>انوائس {{ $bill->inv_no }}</strong>
             <span>تاریخ: {{ $bill->bill_date }}</span>
-            <span>قسم: {{ [1 => 'سیل مال', 2 => 'خرید', 3 => 'کسٹمر خرید'][$bill->bill_type] ?? $bill->bill_type }}</span>
+            <span>قسم: سیل مال</span>
             <span>حالت: {{ $bill->status === 'pending' ? 'نامکمل' : 'مکمل' }}</span>
             <span>بیوپاری: {{ $bill->party_name ?: '—' }}</span>
             <span>معرفت: {{ $bill->marfat_name ?: '—' }}</span>
@@ -207,21 +207,19 @@
             @if($bill->bill_type === 1)
               <a class="button" href="{{ route('client.portal.bills.sale', ['slug' => $client->slug, 'search' => $bill->inv_no, 'edit' => $bill->id]) }}">ترمیم</a>
             @endif
-            @if(in_array((int) $bill->bill_type, [1, 2], true))
-              <a class="button" href="{{ route('client.portal.bills.print', ['slug' => $client->slug, 'ids' => [$bill->id]]) }}">پرنٹ</a>
-              <form method="POST" action="{{ route('client.portal.bills.destroy', ['slug' => $client->slug, 'bill' => $bill->id]) }}" style="display:inline" onsubmit="return confirm('کیا آپ یہ بل حذف کرنا چاہتے ہیں؟')">
-                @csrf
-                <button type="submit" style="background:#b42318">حذف</button>
-              </form>
-            @endif
+            <a class="button" href="{{ route('client.portal.bills.print', ['slug' => $client->slug, 'ids' => [$bill->id]]) }}">پرنٹ</a>
+            <form method="POST" action="{{ route('client.portal.bills.destroy', ['slug' => $client->slug, 'bill' => $bill->id]) }}" style="display:inline" onsubmit="return confirm('کیا آپ یہ بل حذف کرنا چاہتے ہیں؟')">
+              @csrf
+              <button type="submit" style="background:#b42318">حذف</button>
+            </form>
           </div>
           <div class="bill-lines table-wrap">
             <table>
-              <thead><tr><th>{{ (int) $bill->bill_type === 2 ? 'بیوپاری' : 'کسٹمر' }}</th><th>جنس</th><th>نگ</th><th>وزن</th><th>ریٹ</th><th>لگانا</th><th>لگانا رقم</th><th>کل رقم</th><th>بیوپاری رقم</th><th>ڈیفرنس</th></tr></thead>
+              <thead><tr><th>کسٹمر</th><th>جنس</th><th>نگ</th><th>وزن</th><th>ریٹ</th><th>لگانا</th><th>لگانا رقم</th><th>کل رقم</th><th>بیوپاری رقم</th><th>ڈیفرنس</th></tr></thead>
               <tbody>
                 @forelse($bill->lines as $line)
                   <tr>
-                    <td>{{ (int) $bill->bill_type === 2 ? ($bill->party_name ?: '—').' ('.$bill->party_code.')' : (($line->customer_name ?: '—').($line->customer_code ? ' ('.$line->customer_code.')' : '')) }}</td>
+                    <td>{{ ($line->customer_name ?: '—').($line->customer_code ? ' ('.$line->customer_code.')' : '') }}</td>
                     <td>{{ $line->item_name ?: '—' }}{{ $line->item_code ? ' ('.$line->item_code.')' : '' }}</td>
                     <td>{{ number_format((float) $line->nag, 2) }}</td><td>{{ $line->wazan === null ? '—' : number_format((float) $line->wazan, 2) }}</td>
                     <td>{{ number_format((float) $line->rate, 2) }}</td><td>{{ number_format((float) $line->lagana, 2) }}</td>

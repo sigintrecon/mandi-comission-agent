@@ -44,8 +44,121 @@ class ClientPortalRoutesTest extends TestCase
             ->assertSee(route('client.portal.accounts.create', ['slug' => $client->slug]))
             ->assertSee(route('client.portal.items.create', ['slug' => $client->slug]))
             ->assertSee(route('client.portal.bills.sale', ['slug' => $client->slug]))
+            ->assertDontSee('خرید بل')
+            ->assertDontSee('کسٹمر خرید')
             ->assertSee(route('client.portal.reports.dailybook', ['slug' => $client->slug]))
             ->assertSee(route('client.portal.ai-settings', ['slug' => $client->slug]));
+    }
+
+    public function test_khareed_routes_are_not_available(): void
+    {
+        $client = $this->createActiveClient();
+        $session = [
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+            ],
+        ];
+
+        foreach (['khareed', 'customer', 'customer-khareed', 'customer-sales'] as $path) {
+            $this->withSession($session)
+                ->get('/'.$client->slug.'/bills/'.$path)
+                ->assertNotFound();
+        }
+    }
+
+    public function test_khareed_data_is_removed_without_deleting_sale_maal_records(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        $this->createTenantSaleBillSearchTables($client);
+
+        $database = DB::connection('client_portal');
+        $saleBillId = $database->table('bills')->insertGetId([
+            'inv_no' => 'SALE-PRESERVED',
+            'bill_type' => 1,
+            'bill_date' => '2026-01-03',
+            'status' => 'posted',
+            'lot_nag' => 1,
+        ]);
+        $khareedBillId = $database->table('bills')->insertGetId([
+            'inv_no' => 'KHAREED-DELETED',
+            'bill_type' => 2,
+            'bill_date' => '2026-01-03',
+            'status' => 'posted',
+            'lot_nag' => 1,
+        ]);
+        $customerBillId = $database->table('bills')->insertGetId([
+            'inv_no' => 'CUSTOMER-KHAREED-DELETED',
+            'bill_type' => 3,
+            'bill_date' => '2026-01-03',
+            'linked_bill_id' => $khareedBillId,
+            'status' => 'posted',
+            'lot_nag' => 1,
+        ]);
+        $database->table('bill_lines')->insert([
+            ['bill_id' => $saleBillId],
+            ['bill_id' => $khareedBillId],
+            ['bill_id' => $customerBillId],
+        ]);
+        $database->table('customer_bill_sales')->insert([
+            [
+                'bill_id' => $saleBillId,
+                'customer_account_id' => 1,
+                'sale_date' => '2026-01-03',
+                'nag' => 1,
+            ],
+            [
+                'bill_id' => $khareedBillId,
+                'customer_account_id' => 1,
+                'sale_date' => '2026-01-03',
+                'nag' => 1,
+            ],
+        ]);
+        $ledgerTransactionIds = [];
+        foreach ([
+            ['bill', $saleBillId],
+            ['bill', $khareedBillId],
+            ['bill_reversal', $khareedBillId],
+            ['bill', $customerBillId],
+        ] as $index => [$sourceType, $sourceId]) {
+            $ledgerTransactionIds[] = $database->table('ledger_txns')->insertGetId([
+                'idempotency_key' => 'purge-test-'.$index,
+                'source_type' => $sourceType,
+                'source_id' => $sourceId,
+                'entry_date' => '2026-01-03',
+            ]);
+        }
+        foreach ($ledgerTransactionIds as $ledgerTransactionId) {
+            $database->table('ledger_entries')->insert([
+                'ledger_txn_id' => $ledgerTransactionId,
+                'account_id' => 1,
+                'debit' => 1,
+                'credit' => 0,
+            ]);
+        }
+        config(['database.connections.client_provisioning' => config('database.connections.client_portal')]);
+        DB::purge('client_provisioning');
+        $migration = require database_path('migrations/client/0019_remove_khareed_bills.php');
+
+        $migration->up();
+
+        $this->assertDatabaseHas('bills', ['id' => $saleBillId, 'bill_type' => 1], 'client_portal');
+        $this->assertDatabaseMissing('bills', ['id' => $khareedBillId], 'client_portal');
+        $this->assertDatabaseMissing('bills', ['id' => $customerBillId], 'client_portal');
+        $this->assertDatabaseHas('customer_bill_sales', ['bill_id' => $saleBillId], 'client_portal');
+        $this->assertDatabaseMissing('customer_bill_sales', ['bill_id' => $khareedBillId], 'client_portal');
+        $this->assertDatabaseHas('bill_lines', ['bill_id' => $saleBillId], 'client_portal');
+        $this->assertDatabaseMissing('bill_lines', ['bill_id' => $khareedBillId], 'client_portal');
+        $this->assertDatabaseHas('ledger_txns', ['source_id' => $saleBillId, 'source_type' => 'bill'], 'client_portal');
+        $this->assertDatabaseMissing('ledger_txns', ['source_id' => $khareedBillId], 'client_portal');
+        $this->assertDatabaseMissing('ledger_txns', ['source_id' => $customerBillId], 'client_portal');
+        $this->assertSame(1, $database->table('ledger_entries')->where('ledger_txn_id', $ledgerTransactionIds[0])->count());
+        $this->assertSame(0, $database->table('ledger_entries')->whereIn('ledger_txn_id', array_slice($ledgerTransactionIds, 1))->count());
+
+        $migration->up();
+
+        $this->assertSame(1, $database->table('bills')->where('bill_type', 1)->count());
     }
 
     public function test_sale_bill_search_finds_invoices_older_than_the_recent_list(): void
@@ -247,11 +360,6 @@ class ClientPortalRoutesTest extends TestCase
         ]);
 
         $this->withSession($session)
-            ->get(route('client.portal.bills.khareed', ['slug' => $client->slug]))
-            ->assertOk()
-            ->assertSee('name="inv_no" id="inv_no" value="2"', false);
-
-        $this->withSession($session)
             ->get(route('client.portal.bills.sale', ['slug' => $client->slug]))
             ->assertOk()
             ->assertSee('name="inv_no" id="inv_no" value="2"', false);
@@ -397,13 +505,13 @@ class ClientPortalRoutesTest extends TestCase
         $this->withSession($session)
             ->get(route('client.portal.bills.all', ['slug' => $client->slug]))
             ->assertOk()
-            ->assertSee('PUR-1')
-            ->assertSee('بیوپاری (P-1)')
+            ->assertDontSee('PUR-1')
+            ->assertSee('بیوپاری: بیوپاری')
             ->assertSee('سیب')
             ->assertSee('پرنٹ')
             ->assertSee('حذف')
             ->assertDontSee('لاگ آؤٹ')
-            ->assertViewHas('bills', fn ($bills) => $bills->total() === 12 && $bills->count() === 10);
+            ->assertViewHas('bills', fn ($bills) => $bills->total() === 11 && $bills->count() === 10);
 
         $this->withSession($session)
             ->get(route('client.portal.bills.sale.customers', ['slug' => $client->slug]))
@@ -434,82 +542,6 @@ class ClientPortalRoutesTest extends TestCase
             ->assertSee('SALE-11')
             ->assertSee('کسٹمر')
             ->assertViewHas('lines', fn ($lines) => $lines->total() === 1 && $lines->count() === 1);
-    }
-
-    public function test_khareed_bill_debits_goods_and_credits_the_vendor(): void
-    {
-        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
-        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
-        $this->createTenantSaleBillSearchTables($client);
-        DB::connection('client_portal')->table('account_types')->insert([
-            ['id' => 1, 'name_en' => 'Customer'],
-            ['id' => 2, 'name_en' => 'Party'],
-        ]);
-        DB::connection('client_portal')->table('accounts')->insert([
-            ['id' => 1, 'code' => 'C-1', 'account_type_id' => 1, 'is_active' => true, 'name_ur' => 'کسٹمر'],
-            ['id' => 2, 'code' => 'P-1', 'account_type_id' => 2, 'is_active' => true, 'name_ur' => 'بیوپاری'],
-            ['id' => 3, 'code' => '4008', 'account_type_id' => 2, 'is_active' => true, 'name_ur' => 'ڈیفرنس'],
-            ['id' => 4, 'code' => '4009', 'account_type_id' => 2, 'is_active' => true, 'name_ur' => 'لگانا'],
-            ['id' => 5, 'code' => '4011', 'account_type_id' => 2, 'is_active' => true, 'name_ur' => 'خرید و فروخت'],
-        ]);
-        DB::connection('client_portal')->table('account_roles')->insert([
-            ['role_key' => 'sale_purchase', 'account_id' => 5],
-        ]);
-        DB::connection('client_portal')->table('items')->insert([
-            ['id' => 1, 'code' => 'I-1', 'name_ur' => 'ادرک'],
-        ]);
-        DB::connection('client_portal')->table('doc_sequences')->insert([
-            'doc_type' => 'bill:global',
-            'prefix' => '',
-            'current_number' => 1,
-        ]);
-        $session = [
-            'client_portal_auth' => [
-                'client_id' => $client->id,
-                'slug' => $client->slug,
-            ],
-        ];
-
-        $response = $this->withSession($session)
-            ->post(route('client.portal.bills.khareed.store', ['slug' => $client->slug]), [
-                'inv_no' => '1',
-                'bill_date' => '2026-01-03',
-                'party_account_id' => 2,
-                'item_id' => 1,
-                'status' => 'posted',
-                'lines' => [[
-                    'item_id' => 1,
-                    'nag' => 2,
-                    'wazan' => '',
-                    'rate' => 100,
-                    'trader_rate' => '',
-                ]],
-            ]);
-
-        $response->assertRedirect(route('client.portal.bills.khareed', ['slug' => $client->slug]));
-        $billId = DB::connection('client_portal')->table('bills')->where('inv_no', '1')->value('id');
-        $ledgerTransactionId = DB::connection('client_portal')->table('ledger_txns')
-            ->where('source_type', 'bill')
-            ->where('source_id', $billId)
-            ->value('id');
-        $this->assertDatabaseHas('ledger_entries', [
-            'ledger_txn_id' => $ledgerTransactionId,
-            'account_id' => 5,
-            'debit' => 200,
-            'credit' => 0,
-        ], 'client_portal');
-        $this->assertDatabaseHas('ledger_entries', [
-            'ledger_txn_id' => $ledgerTransactionId,
-            'account_id' => 2,
-            'debit' => 0,
-            'credit' => 200,
-        ], 'client_portal');
-        $this->assertDatabaseHas('bill_lines', [
-            'bill_id' => $billId,
-            'customer_account_id' => 2,
-            'item_id' => 1,
-            'party_amount' => 200,
-        ], 'client_portal');
     }
 
     public function test_sale_invoice_can_be_loaded_and_updated_from_the_bill_list(): void
@@ -832,7 +864,70 @@ class ClientPortalRoutesTest extends TestCase
             ],
         ])->get(route('client.portal.accounts.create', ['slug' => $client->slug]));
 
-        $response->assertOk()->assertSee('value="4002"', false);
+        $response->assertOk()->assertSee('value="100"', false);
+    }
+
+    public function test_numeric_account_codes_start_at_100_and_advance_sequentially(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        $this->createTenantAccountTables($client);
+        $this->applyOpeningBalanceMigration($client);
+        Schema::connection('client_portal')->create('doc_sequences', function ($table): void {
+            $table->id();
+            $table->string('doc_type')->unique();
+            $table->string('prefix')->default('');
+            $table->unsignedBigInteger('current_number');
+            $table->string('reset_policy')->default('never');
+            $table->timestamps();
+        });
+        DB::connection('client_portal')->table('doc_sequences')->insert([
+            'doc_type' => 'account:user',
+            'prefix' => '',
+            'current_number' => 100,
+            'reset_policy' => 'never',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $session = [
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+            ],
+        ];
+
+        $this->withSession($session)
+            ->post(route('client.portal.accounts.store', ['slug' => $client->slug]), [
+                'code' => '100',
+                'account_type_id' => 1,
+                'name_ur' => 'نیا اکاؤنٹ',
+                'opening_balance' => 0,
+                'opening_balance_side' => 'jama',
+            ])
+            ->assertRedirect(route('client.portal.accounts.create', ['slug' => $client->slug]));
+
+        $this->assertDatabaseHas('accounts', ['code' => '100'], 'client_portal');
+        $this->assertDatabaseHas('doc_sequences', [
+            'doc_type' => 'account:user',
+            'current_number' => 101,
+        ], 'client_portal');
+
+        $this->withSession($session)
+            ->get(route('client.portal.accounts.create', ['slug' => $client->slug]))
+            ->assertOk()
+            ->assertSee('value="101"', false);
+
+        $this->withSession($session)
+            ->post(route('client.portal.accounts.store', ['slug' => $client->slug]), [
+                'code' => '102',
+                'account_type_id' => 1,
+                'name_ur' => 'غلط نمبر',
+                'opening_balance' => 0,
+                'opening_balance_side' => 'jama',
+            ])
+            ->assertSessionHasErrors('code');
+
+        $this->assertDatabaseMissing('accounts', ['code' => '102'], 'client_portal');
     }
 
     public function test_entering_an_existing_account_code_updates_its_details(): void
@@ -1263,6 +1358,12 @@ class ClientPortalRoutesTest extends TestCase
             $table->id();
             $table->string('name_en')->unique();
         });
+        Schema::connection('client_portal')->create('recovery_groups', function ($table): void {
+            $table->id();
+            $table->string('name_ur');
+            $table->string('name_en')->nullable();
+            $table->boolean('is_active')->default(true);
+        });
         Schema::connection('client_portal')->create('accounts', function ($table): void {
             $table->id();
             $table->string('code');
@@ -1272,6 +1373,7 @@ class ClientPortalRoutesTest extends TestCase
             $table->string('name_en')->nullable();
             $table->string('city')->nullable();
             $table->decimal('commission_pct', 5, 2)->default(0);
+            $table->decimal('default_lagana', 10, 2)->default(0);
         });
         Schema::connection('client_portal')->create('items', function ($table): void {
             $table->id();
@@ -1330,17 +1432,20 @@ class ClientPortalRoutesTest extends TestCase
             $table->unsignedBigInteger('party_account_id')->nullable();
             $table->unsignedBigInteger('marfat_account_id')->nullable();
             $table->unsignedBigInteger('item_id')->nullable();
+            $table->unsignedBigInteger('linked_bill_id')->nullable();
             $table->string('marka')->nullable();
             $table->string('vehicle_no')->nullable();
             $table->string('container_no')->nullable();
             $table->string('status');
             $table->decimal('lot_nag', 10, 2)->default(0);
+            $table->decimal('nag_sold', 10, 2)->default(0);
+            $table->string('completion_status')->default('incomplete');
             $table->timestamps();
         });
         Schema::connection('client_portal')->create('bill_lines', function ($table): void {
             $table->id();
             $table->unsignedBigInteger('bill_id');
-            $table->unsignedBigInteger('customer_account_id');
+            $table->unsignedBigInteger('customer_account_id')->nullable();
             $table->unsignedBigInteger('item_id')->nullable();
             $table->date('line_date')->nullable();
             $table->decimal('nag', 10, 2)->default(0);
@@ -1361,6 +1466,19 @@ class ClientPortalRoutesTest extends TestCase
             $table->unsignedBigInteger('charge_head_id');
             $table->decimal('rate', 10, 2)->default(0);
             $table->decimal('amount', 15, 2)->default(0);
+            $table->timestamps();
+        });
+        Schema::connection('client_portal')->create('customer_bill_sales', function ($table): void {
+            $table->id();
+            $table->unsignedBigInteger('bill_id');
+            $table->unsignedBigInteger('customer_account_id');
+            $table->unsignedBigInteger('item_id')->nullable();
+            $table->date('sale_date');
+            $table->decimal('nag', 10, 2);
+            $table->decimal('wazan', 10, 2)->nullable();
+            $table->decimal('rate', 10, 2)->default(0);
+            $table->decimal('lagana', 10, 2)->default(0);
+            $table->decimal('trader_rate', 10, 2)->nullable();
             $table->timestamps();
         });
     }

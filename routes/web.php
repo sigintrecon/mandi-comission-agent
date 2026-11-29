@@ -15,9 +15,10 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
 // Super Admin Auth
-Route::get('/', function () {
+Route::get('/login', function () {
     return view('auth.login');
 })->name('login');
+Route::get('/', fn () => redirect()->route('login'));
 Route::post('/login', function (Request $request) {
     $credentials = $request->validate(['email' => ['required', 'email'], 'password' => ['required']]);
     if (Auth::attempt([...$credentials, 'is_active' => true], $request->boolean('remember'))) {
@@ -113,13 +114,6 @@ Route::prefix('{slug}')
             ->whereNumber('bill')->name('bills.destroy');
         Route::get('/bills/all', [BillController::class, 'allBills'])->name('bills.all');
         Route::post('/bills/sale', [BillController::class, 'store'])->name('bills.sale.store');
-        Route::get('/bills/khareed', [BillController::class, 'createKhareed'])->name('bills.khareed');
-        Route::post('/bills/khareed', [BillController::class, 'storeKhareed'])->name('bills.khareed.store');
-        Route::get('/bills/customer', [ClientPortalController::class, 'page'])
-            ->defaults('page', 'bills.customer')->name('bills.customer');
-        Route::post('/bills/customer', [ClientPortalController::class, 'storeBill'])
-            ->defaults('billType', 3)->name('bills.customer.store');
-
         Route::get('/vouchers/debit', [ClientPortalController::class, 'page'])
             ->defaults('page', 'vouchers.debit')->name('vouchers.debit');
         Route::post('/vouchers/debit', [ClientPortalController::class, 'storeVoucher'])
