@@ -4,6 +4,7 @@ use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\Client\AccountController;
 use App\Http\Controllers\Client\BillController;
 use App\Http\Controllers\Client\ItemController;
+use App\Http\Controllers\Client\JournalVoucherController;
 use App\Http\Controllers\Client\VoucherController;
 use App\Http\Controllers\ClientController;
 use App\Http\Controllers\ClientPortalController;
@@ -147,10 +148,14 @@ Route::prefix('{slug}')
             ->defaults('voucherType', 'agrai')->name('vouchers.agrai.store');
         Route::delete('/vouchers/agrai/{voucher}', [VoucherController::class, 'destroy'])
             ->whereNumber('voucher')->defaults('voucherType', 'agrai')->name('vouchers.agrai.destroy');
-        Route::get('/vouchers/jv', [ClientPortalController::class, 'page'])
-            ->defaults('page', 'vouchers.jv')->name('vouchers.jv');
-        Route::post('/vouchers/jv', [ClientPortalController::class, 'storeVoucher'])
-            ->defaults('voucherType', 'jv')->name('vouchers.jv.store');
+        Route::get('/vouchers/jv', [JournalVoucherController::class, 'index'])->name('vouchers.jv');
+        Route::get('/vouchers/jv/party-ledger', [VoucherController::class, 'partyLedger'])
+            ->defaults('voucherType', 'jv')->name('vouchers.jv.ledger');
+        Route::get('/vouchers/jv/lookup', [JournalVoucherController::class, 'lookup'])
+            ->name('vouchers.jv.lookup');
+        Route::post('/vouchers/jv', [JournalVoucherController::class, 'store'])->name('vouchers.jv.store');
+        Route::delete('/vouchers/jv/{voucher}', [JournalVoucherController::class, 'destroy'])
+            ->whereNumber('voucher')->name('vouchers.jv.destroy');
 
         Route::get('/ledger/party', [ClientPortalController::class, 'page'])
             ->defaults('page', 'ledger.party')->name('ledger.party');

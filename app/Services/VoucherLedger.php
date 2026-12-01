@@ -9,15 +9,21 @@ class VoucherLedger
 {
     public function post(Connection $database, int $voucherId, int $partyAccountId, int $cashAccountId): void
     {
-        $this->postEntries($database, $voucherId, $partyAccountId, $cashAccountId);
+        $this->postEntries($database, $voucherId, [
+            ['account_id' => $partyAccountId, 'debit' => null, 'credit' => 0],
+            ['account_id' => $cashAccountId, 'debit' => 0, 'credit' => null],
+        ]);
     }
 
     public function postCredit(Connection $database, int $voucherId, int $partyAccountId, int $cashAccountId): void
     {
-        $this->postEntries($database, $voucherId, $cashAccountId, $partyAccountId);
+        $this->postEntries($database, $voucherId, [
+            ['account_id' => $cashAccountId, 'debit' => null, 'credit' => 0],
+            ['account_id' => $partyAccountId, 'debit' => 0, 'credit' => null],
+        ]);
     }
 
-    private function postEntries(
+    public function postJournal(
         Connection $database,
         int $voucherId,
         int $debitAccountId,
@@ -29,6 +35,40 @@ class VoucherLedger
             throw new \RuntimeException('The voucher could not be found while posting its ledger entries.');
         }
 
+        $entries = [
+            ['account_id' => $debitAccountId, 'debit' => $voucher->amount, 'credit' => 0],
+            ['account_id' => $creditAccountId, 'debit' => 0, 'credit' => $voucher->amount],
+        ];
+
+        foreach ($entries as $entry) {
+            $database->table('voucher_lines')->insert([
+                'voucher_id' => $voucherId,
+                ...$entry,
+                'narration' => $voucher->narration,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        $this->postEntries($database, $voucherId, $entries);
+    }
+
+    /**
+     * @param  array<int, array{account_id: int, debit: int|float|string|null, credit: int|float|string|null}>  $entries
+     */
+    private function postEntries(Connection $database, int $voucherId, array $entries): void
+    {
+        $voucher = $database->table('vouchers')->where('id', $voucherId)->first();
+        if ($voucher === null) {
+            throw new \RuntimeException('The voucher could not be found while posting its ledger entries.');
+        }
+
+        foreach ($entries as &$entry) {
+            $entry['debit'] ??= $voucher->amount;
+            $entry['credit'] ??= $voucher->amount;
+        }
+        unset($entry);
+
         $transactionId = $database->table('ledger_txns')->insertGetId([
             'idempotency_key' => (string) Str::uuid(),
             'source_type' => 'voucher',
@@ -39,10 +79,7 @@ class VoucherLedger
             'updated_at' => now(),
         ]);
 
-        foreach ([
-            ['account_id' => $debitAccountId, 'debit' => $voucher->amount, 'credit' => 0],
-            ['account_id' => $creditAccountId, 'debit' => 0, 'credit' => $voucher->amount],
-        ] as $entry) {
+        foreach ($entries as $entry) {
             $database->table('ledger_entries')->insert([
                 'ledger_txn_id' => $transactionId,
                 ...$entry,

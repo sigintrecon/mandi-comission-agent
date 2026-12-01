@@ -396,7 +396,7 @@ class VoucherController extends Controller
     private function voucherType(Request $request): string
     {
         $voucherType = (string) $request->route('voucherType', 'debit');
-        abort_unless(in_array($voucherType, ['debit', 'credit', 'agrai'], true), 404);
+        abort_unless(in_array($voucherType, ['debit', 'credit', 'agrai', 'jv'], true), 404);
 
         return $voucherType;
     }
