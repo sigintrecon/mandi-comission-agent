@@ -43,6 +43,7 @@ class ClientController extends Controller
             'phone' => 'nullable|string|max:20',
             'address' => 'nullable|string|max:500',
             'shop_number' => 'nullable|string|max:50',
+            'shop_name' => 'nullable|string|max:255',
             'city' => 'nullable|string|max:100',
             'proprietor_name' => 'nullable|string|max:255',
             'status' => 'nullable|in:pending,active,suspended',
@@ -56,7 +57,12 @@ class ClientController extends Controller
 
         // Auto-provision the client database
         try {
-            $this->provisioner->provision($client->database_name, $client->slug);
+            $this->provisioner->provision(
+                $client->database_name,
+                $client->slug,
+                $client->name,
+                $client->shop_name,
+            );
 
             // Mark as active after successful provisioning
             $client->update(['status' => 'active']);
@@ -98,6 +104,7 @@ class ClientController extends Controller
             'phone' => 'nullable|string|max:20',
             'address' => 'nullable|string|max:500',
             'shop_number' => 'nullable|string|max:50',
+            'shop_name' => 'nullable|string|max:255',
             'city' => 'nullable|string|max:100',
             'proprietor_name' => 'nullable|string|max:255',
             'status' => 'required|in:pending,active,suspended',
@@ -118,7 +125,12 @@ class ClientController extends Controller
             if ($this->provisioner->databaseExists($client->database_name)) {
                 return back()->with('info', 'Database already exists: '.$client->database_name);
             }
-            $this->provisioner->provision($client->database_name, $client->slug);
+            $this->provisioner->provision(
+                $client->database_name,
+                $client->slug,
+                $client->name,
+                $client->shop_name,
+            );
             $client->update(['status' => 'active']);
             AuditLog::log('reprovisioned', 'Client', $client->id, null, ['database' => $client->database_name]);
 

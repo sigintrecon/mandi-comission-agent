@@ -13,7 +13,7 @@ class Client extends Model
 
     protected $fillable = [
         'name', 'username', 'slug', 'database_name', 'admin_email', 'admin_password',
-        'phone', 'address', 'shop_number', 'city', 'proprietor_name',
+        'phone', 'address', 'shop_number', 'shop_name', 'city', 'proprietor_name',
         'status', 'subscription_ends_at', 'ai_api_key', 'last_login_at',
     ];
 

@@ -19,13 +19,18 @@ class BillLedgerPoster
         $charges = $database->table('bill_charges as charges')
             ->join('charge_heads as heads', 'heads.id', '=', 'charges.charge_head_id')
             ->where('charges.bill_id', $billId)
-            ->get(['heads.account_id', 'heads.name_en', 'charges.amount']);
+            ->get([
+                'heads.account_id',
+                'heads.name_en',
+                'charges.amount',
+                'charges.allocation_type',
+                'charges.customer_account_id',
+            ]);
 
         $entries = [];
         $partyAmount = 0.0;
         $laganaAmount = 0.0;
         $diffAmount = 0.0;
-        $expenseAmount = 0.0;
         $narration = 'Bill '.$bill->inv_no;
 
         foreach ($lines as $line) {
@@ -43,13 +48,79 @@ class BillLedgerPoster
             if ($amount <= 0) {
                 continue;
             }
-            $expenseAmount += $amount;
-            $this->appendEntry($entries, (int) $charge->account_id, $amount, 'credit', $narration.' - '.$charge->name_en);
+
+            if ($charge->name_en === 'Cash Payment') {
+                $this->appendEntry(
+                    $entries,
+                    (int) $bill->party_account_id,
+                    $amount,
+                    'debit',
+                    $narration.' - Beopari Cash Payment',
+                );
+                $this->appendEntry(
+                    $entries,
+                    (int) $charge->account_id,
+                    $amount,
+                    'credit',
+                    $narration.' - Cash Payment',
+                );
+
+                continue;
+            }
+
+            $allocationType = $charge->allocation_type ?? 'party';
+            if ($allocationType === 'customer_specific') {
+                $hasCustomerSale = $database->table('bill_lines')
+                    ->where('bill_id', $billId)
+                    ->where('customer_account_id', $charge->customer_account_id)
+                    ->exists();
+                if (! $hasCustomerSale) {
+                    throw ValidationException::withMessages([
+                        'charges' => 'کسٹمر خرچہ اسی انوائس کی کسٹمر لائن سے منسلک ہونا چاہیے۔',
+                    ]);
+                }
+
+                $this->appendEntry(
+                    $entries,
+                    (int) $charge->customer_account_id,
+                    $amount,
+                    'debit',
+                    $narration.' - '.$charge->name_en,
+                );
+            } elseif ($allocationType === 'customer_proportional') {
+                foreach ($this->proportionalCustomerAllocations($database, $billId, $amount) as $accountId => $allocatedAmount) {
+                    $this->appendEntry(
+                        $entries,
+                        $accountId,
+                        $allocatedAmount,
+                        'debit',
+                        $narration.' - '.$charge->name_en,
+                    );
+                }
+            } elseif ($allocationType === 'party') {
+                $this->appendEntry(
+                    $entries,
+                    (int) $bill->party_account_id,
+                    $amount,
+                    'debit',
+                    $narration.' - '.$charge->name_en,
+                );
+            } else {
+                throw ValidationException::withMessages([
+                    'charges' => 'انوائس خرچے کی تخصیص درست نہیں ہے۔',
+                ]);
+            }
+
+            $this->appendEntry(
+                $entries,
+                (int) $charge->account_id,
+                $amount,
+                'credit',
+                $narration.' - '.$charge->name_en,
+            );
         }
 
-        $safiAmount = round($partyAmount - $expenseAmount, 2);
-
-        $this->appendSignedEntry($entries, (int) $bill->party_account_id, $safiAmount, 'credit', $narration.' - Beopari Safi');
+        $this->appendEntry($entries, (int) $bill->party_account_id, $partyAmount, 'credit', $narration.' - Beopari');
 
         if ($laganaAmount > 0) {
             $laganaId = $this->roleAccountId($database, 'lagana', '3');
@@ -171,6 +242,66 @@ class BillLedgerPoster
         $database->table('bills')->where('id', $billId)->update($attributes);
     }
 
+    /**
+     * @return array<int, float>
+     */
+    private function proportionalCustomerAllocations(Connection $database, int $billId, float $amount): array
+    {
+        $customers = $database->table('bill_lines')
+            ->where('bill_id', $billId)
+            ->whereNotNull('customer_account_id')
+            ->select('customer_account_id')
+            ->selectRaw('SUM(cust_amount) as customer_total')
+            ->groupBy('customer_account_id')
+            ->orderBy('customer_account_id')
+            ->get();
+
+        $weights = [];
+        foreach ($customers as $customer) {
+            $weightCents = (int) round((float) $customer->customer_total * 100);
+            if ($weightCents > 0) {
+                $weights[(int) $customer->customer_account_id] = $weightCents;
+            }
+        }
+
+        $totalWeightCents = array_sum($weights);
+        if ($totalWeightCents <= 0) {
+            throw ValidationException::withMessages([
+                'charges' => 'کسٹمر خرچہ تقسیم کرنے کے لیے انوائس میں مثبت کسٹمر سیل رقم موجود نہیں۔',
+            ]);
+        }
+
+        $amountCents = (int) round($amount * 100);
+        $allocations = [];
+        $remainders = [];
+        foreach ($weights as $accountId => $weightCents) {
+            $exactCents = $amountCents * $weightCents / $totalWeightCents;
+            $allocatedCents = (int) floor($exactCents);
+            $allocations[$accountId] = $allocatedCents;
+            $remainders[$accountId] = $exactCents - $allocatedCents;
+        }
+
+        $remainingCents = $amountCents - array_sum($allocations);
+        uksort($remainders, function (int $leftAccountId, int $rightAccountId) use ($remainders): int {
+            $remainderOrder = $remainders[$rightAccountId] <=> $remainders[$leftAccountId];
+
+            return $remainderOrder !== 0 ? $remainderOrder : $leftAccountId <=> $rightAccountId;
+        });
+        foreach (array_keys($remainders) as $accountId) {
+            if ($remainingCents <= 0) {
+                break;
+            }
+
+            $allocations[$accountId]++;
+            $remainingCents--;
+        }
+
+        return array_map(
+            static fn (int $allocatedCents): float => $allocatedCents / 100,
+            $allocations,
+        );
+    }
+
     // ── Helpers ───────────────────────────────────────────────────
     private function roleAccountId(Connection $database, string $roleKey, string $fallbackCode): int
     {
@@ -199,13 +330,5 @@ class BillLedgerPoster
             'credit' => $side === 'credit' ? $amount : 0,
             'narration' => $narration,
         ];
-    }
-
-    private function appendSignedEntry(array &$entries, int $accountId, float $amount, string $normalSide, string $narration): void
-    {
-        $side = $amount < 0
-            ? ($normalSide === 'credit' ? 'debit' : 'credit')
-            : $normalSide;
-        $this->appendEntry($entries, $accountId, abs($amount), $side, $narration);
     }
 }

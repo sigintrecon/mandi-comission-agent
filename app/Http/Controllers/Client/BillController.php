@@ -12,6 +12,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use stdClass;
 use Throwable;
@@ -222,7 +223,14 @@ class BillController extends Controller
             $editableBill->charges = $db->table('bill_charges')
                 ->join('charge_heads', 'charge_heads.id', '=', 'bill_charges.charge_head_id')
                 ->where('bill_charges.bill_id', $editableBill->id)
-                ->pluck('bill_charges.rate', 'charge_heads.name_en');
+                ->get([
+                    'charge_heads.name_en',
+                    'bill_charges.rate',
+                    'bill_charges.amount',
+                    'bill_charges.allocation_type',
+                    'bill_charges.customer_account_id',
+                ])
+                ->keyBy('name_en');
         }
 
         // Marka list (distinct from existing bills)
@@ -520,9 +528,45 @@ class BillController extends Controller
             'charges.munshiana' => ['nullable', 'numeric', 'min:0'],
             'charges.stor_karaya' => ['nullable', 'numeric', 'min:0'],
             'charges.naqdi' => ['nullable', 'numeric', 'min:0'],
+            'charge_allocation' => ['nullable', 'array'],
+            'charge_allocation.*' => ['nullable', 'in:party,customer_specific,customer_proportional'],
+            'charge_customer_id' => ['nullable', 'array'],
+            'charge_customer_id.*' => ['nullable', 'integer', 'exists:client_portal.accounts,id'],
         ]);
 
         $db = $this->databases->connection($client);
+        $isActiveParty = $db->table('accounts as accounts')
+            ->join('account_types as types', 'types.id', '=', 'accounts.account_type_id')
+            ->where('accounts.id', $validated['party_account_id'])
+            ->where('accounts.is_active', true)
+            ->where('types.name_en', 'Party')
+            ->exists();
+        if (! $isActiveParty) {
+            throw ValidationException::withMessages([
+                'party_account_id' => 'سیل مال کے لیے فعال بیوپاری اکاؤنٹ منتخب کریں۔',
+            ]);
+        }
+
+        $customerAccountIds = $db->table('accounts as accounts')
+            ->join('account_types as types', 'types.id', '=', 'accounts.account_type_id')
+            ->whereIn('accounts.id', collect($validated['lines'])->pluck('customer_account_id')->unique())
+            ->where('accounts.is_active', true)
+            ->where('types.name_en', 'Customer')
+            ->pluck('accounts.id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
+        $customerAccountIdLookup = array_fill_keys($customerAccountIds, true);
+        $invalidCustomerFields = [];
+        foreach ($validated['lines'] as $index => $line) {
+            if (! isset($customerAccountIdLookup[(int) $line['customer_account_id']])) {
+                $invalidCustomerFields['lines.'.$index.'.customer_account_id'] =
+                    'سیل لائن کے لیے فعال کسٹمر اکاؤنٹ منتخب کریں۔';
+            }
+        }
+        if ($invalidCustomerFields !== []) {
+            throw ValidationException::withMessages($invalidCustomerFields);
+        }
+
         $billToUpdate = null;
         if (! empty($validated['bill_id'])) {
             $billToUpdate = $db->table('bills')
@@ -558,7 +602,7 @@ class BillController extends Controller
             // party_amount = nag*traderRate  OR  custAmount if no traderRate
             if ($traderRate !== null && $traderRate > 0) {
                 $partyAmount = ($wazan > 0) ? $wazan * $traderRate : $nag * $traderRate;
-                $diffAmount = $nag * ($rate - $traderRate);
+                $diffAmount = ($wazan > 0 ? $wazan : $nag) * ($rate - $traderRate);
             } else {
                 $partyAmount = ($wazan > 0) ? $wazan * $rate : $nag * $rate;
                 $diffAmount = 0;
@@ -607,16 +651,69 @@ class BillController extends Controller
         $storKaraya = (float) ($chargesInput['stor_karaya'] ?? 0);
         $naqdi = (float) ($chargesInput['naqdi'] ?? 0);
 
-        $totalExpenses = $commAmount
-            + ($karayaRate * $totalNag)
-            + ($kharchRate * $totalNag)
-            + ($mazdooriRate * $totalNag)
-            + ($marketRate * $totalNag)
-            + ($munshiRate * $totalNag)
-            + ($storKaraya * $totalNag)
-            + $naqdi;
+        $chargeMap = [
+            'Commission' => ['rate' => $commPct, 'amount' => $commAmount],
+            'Karaya' => ['rate' => $karayaRate, 'amount' => round($karayaRate * $totalNag, 2)],
+            'Kharch' => ['rate' => $kharchRate, 'amount' => round($kharchRate * $totalNag, 2)],
+            'Mazdoori' => ['rate' => $mazdooriRate, 'amount' => round($mazdooriRate * $totalNag, 2)],
+            'Market Fee' => ['rate' => $marketRate, 'amount' => round($marketRate * $totalNag, 2)],
+            'Munshiana' => ['rate' => $munshiRate, 'amount' => round($munshiRate * $totalNag, 2)],
+            'Store Rent' => ['rate' => $storKaraya, 'amount' => round($storKaraya * $totalNag, 2)],
+            'Cash Payment' => ['rate' => 0, 'amount' => $naqdi],
+        ];
+        $chargeHeads = $db->table('charge_heads')
+            ->whereIn('name_en', array_keys($chargeMap))
+            ->get(['id', 'name_en', 'account_id'])
+            ->keyBy('name_en');
+        $chargeRows = [];
+        $chargeAllocationErrors = [];
+        foreach ($chargeMap as $nameEn => $values) {
+            $amount = round((float) $values['amount'], 2);
+            if ($amount <= 0) {
+                continue;
+            }
 
-        $safiAmount = $totalGross - $totalExpenses;
+            $chargeHead = $chargeHeads->get($nameEn);
+            if ($chargeHead === null || ! $chargeHead->account_id) {
+                $chargeAllocationErrors['charges'] = 'درج شدہ خرچے کا متعلقہ اکاؤنٹ مقرر نہیں ہے۔';
+
+                continue;
+            }
+
+            $allocationType = $nameEn === 'Cash Payment'
+                ? 'party'
+                : ($validated['charge_allocation'][$nameEn] ?? null);
+            if (! in_array($allocationType, ['party', 'customer_specific', 'customer_proportional'], true)) {
+                $chargeAllocationErrors['charge_allocation.'.$nameEn] =
+                    'درج شدہ خرچے کے لیے بیوپاری یا کسٹمر کی تخصیص منتخب کریں۔';
+
+                continue;
+            }
+
+            $customerAccountId = null;
+            if ($allocationType === 'customer_specific') {
+                $customerAccountId = (int) ($validated['charge_customer_id'][$nameEn] ?? 0);
+                if (! isset($customerAccountIdLookup[$customerAccountId])) {
+                    $chargeAllocationErrors['charge_customer_id.'.$nameEn] =
+                        'خرچے کے لیے اسی انوائس کا کسٹمر منتخب کریں۔';
+
+                    continue;
+                }
+            }
+
+            $chargeRows[] = [
+                'charge_head_id' => $chargeHead->id,
+                'rate' => $values['rate'],
+                'amount' => $amount,
+                'allocation_type' => $allocationType,
+                'customer_account_id' => $customerAccountId,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ];
+        }
+        if ($chargeAllocationErrors !== []) {
+            throw ValidationException::withMessages($chargeAllocationErrors);
+        }
 
         // ── Insert bill (DB transaction) ──────────────────
         try {
@@ -664,44 +761,14 @@ class BillController extends Controller
             $db->table('bill_lines')->insert($processedLines);
 
             // Insert bill_charges
-            $chargeHeads = $db->table('charge_heads')
-                ->whereIn('name_en', array_values(self::CHARGE_KEYS))
-                ->get(['id', 'name_en'])
-                ->keyBy('name_en');
-
-            $chargeRows = [];
-            $chargeMap = [
-                'Commission' => ['rate' => $commPct,       'amount' => $commAmount],
-                'Karaya' => ['rate' => $karayaRate,    'amount' => round($karayaRate * $totalNag, 2)],
-                'Kharch' => ['rate' => $kharchRate,    'amount' => round($kharchRate * $totalNag, 2)],
-                'Mazdoori' => ['rate' => $mazdooriRate,  'amount' => round($mazdooriRate * $totalNag, 2)],
-                'Market Fee' => ['rate' => $marketRate,    'amount' => round($marketRate * $totalNag, 2)],
-                'Munshiana' => ['rate' => $munshiRate,    'amount' => round($munshiRate * $totalNag, 2)],
-                'Store Rent' => ['rate' => $storKaraya,    'amount' => round($storKaraya * $totalNag, 2)],
-                'Cash Payment' => ['rate' => 0,              'amount' => $naqdi],
-            ];
-
-            foreach ($chargeMap as $nameEn => $vals) {
-                if (! isset($chargeHeads[$nameEn])) {
-                    continue;
-                }
-                $chargeRows[] = [
-                    'bill_id' => $billId,
-                    'charge_head_id' => $chargeHeads[$nameEn]->id,
-                    'rate' => $vals['rate'],
-                    'amount' => $vals['amount'],
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ];
-            }
-
             if (! empty($chargeRows)) {
-                $db->table('bill_charges')->insert($chargeRows);
+                $db->table('bill_charges')->insert(array_map(
+                    fn (array $chargeRow): array => ['bill_id' => $billId, ...$chargeRow],
+                    $chargeRows,
+                ));
             }
 
-            if ($validated['status'] === 'posted') {
-                $this->ledgerPoster->post($db, (int) $billId);
-            }
+            $this->ledgerPoster->post($db, (int) $billId);
 
             $db->commit();
 
@@ -722,10 +789,10 @@ class BillController extends Controller
             throw $e;
         }
 
-        $msg = $billToUpdate
-            ? 'سیل مال انوائس کامیابی سے اپ ڈیٹ ہوگئی۔'
-            : ($validated['status'] === 'pending'
-                ? 'بیجک نامکمل محفوظ ہوگیا۔'
+        $msg = $validated['status'] === 'pending'
+            ? 'بیجک نامکمل محفوظ ہوگیا، رقم کسٹمر کے کھاتے میں درج ہے۔'
+            : ($billToUpdate
+                ? 'سیل مال انوائس کامیابی سے اپ ڈیٹ ہوگئی۔'
                 : 'سیل مال بل کامیابی سے محفوظ ہوگیا۔');
 
         $redirect = redirect()->route('client.portal.bills.sale', [
@@ -758,9 +825,7 @@ class BillController extends Controller
                 ->first();
             abort_unless($lockedBill !== null, 404);
 
-            if ($lockedBill->status === 'posted') {
-                $this->ledgerPoster->reverse($db, (int) $lockedBill->id);
-            }
+            $this->ledgerPoster->reverse($db, (int) $lockedBill->id);
 
             $db->table('bills')->where('id', $lockedBill->id)->update([
                 'status' => 'reversed',

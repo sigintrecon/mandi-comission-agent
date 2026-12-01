@@ -4,6 +4,7 @@ use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\Client\AccountController;
 use App\Http\Controllers\Client\BillController;
 use App\Http\Controllers\Client\ItemController;
+use App\Http\Controllers\Client\VoucherController;
 use App\Http\Controllers\ClientController;
 use App\Http\Controllers\ClientPortalController;
 use App\Http\Controllers\DashboardController;
@@ -114,18 +115,38 @@ Route::prefix('{slug}')
             ->whereNumber('bill')->name('bills.destroy');
         Route::get('/bills/all', [BillController::class, 'allBills'])->name('bills.all');
         Route::post('/bills/sale', [BillController::class, 'store'])->name('bills.sale.store');
-        Route::get('/vouchers/debit', [ClientPortalController::class, 'page'])
+        Route::get('/vouchers/debit', [VoucherController::class, 'index'])
             ->defaults('page', 'vouchers.debit')->name('vouchers.debit');
-        Route::post('/vouchers/debit', [ClientPortalController::class, 'storeVoucher'])
+        Route::get('/vouchers/debit/party-ledger', [VoucherController::class, 'partyLedger'])
+            ->defaults('voucherType', 'debit')
+            ->name('vouchers.debit.ledger');
+        Route::get('/vouchers/debit/lookup', [VoucherController::class, 'lookup'])
+            ->name('vouchers.debit.lookup');
+        Route::post('/vouchers/debit', [VoucherController::class, 'store'])
             ->defaults('voucherType', 'debit')->name('vouchers.debit.store');
-        Route::get('/vouchers/credit', [ClientPortalController::class, 'page'])
+        Route::delete('/vouchers/debit/{voucher}', [VoucherController::class, 'destroy'])
+            ->whereNumber('voucher')->defaults('voucherType', 'debit')->name('vouchers.debit.destroy');
+        Route::get('/vouchers/credit', [VoucherController::class, 'creditIndex'])
             ->defaults('page', 'vouchers.credit')->name('vouchers.credit');
-        Route::post('/vouchers/credit', [ClientPortalController::class, 'storeVoucher'])
+        Route::get('/vouchers/credit/party-ledger', [VoucherController::class, 'partyLedger'])
+            ->defaults('voucherType', 'credit')
+            ->name('vouchers.credit.ledger');
+        Route::get('/vouchers/credit/lookup', [VoucherController::class, 'lookup'])
+            ->defaults('voucherType', 'credit')->name('vouchers.credit.lookup');
+        Route::post('/vouchers/credit', [VoucherController::class, 'store'])
             ->defaults('voucherType', 'credit')->name('vouchers.credit.store');
-        Route::get('/vouchers/agrai', [ClientPortalController::class, 'page'])
+        Route::delete('/vouchers/credit/{voucher}', [VoucherController::class, 'destroy'])
+            ->whereNumber('voucher')->defaults('voucherType', 'credit')->name('vouchers.credit.destroy');
+        Route::get('/vouchers/agrai', [VoucherController::class, 'agraiIndex'])
             ->defaults('page', 'vouchers.agrai')->name('vouchers.agrai');
-        Route::post('/vouchers/agrai', [ClientPortalController::class, 'storeVoucher'])
+        Route::get('/vouchers/agrai/party-ledger', [VoucherController::class, 'partyLedger'])
+            ->defaults('voucherType', 'agrai')->name('vouchers.agrai.ledger');
+        Route::get('/vouchers/agrai/lookup', [VoucherController::class, 'lookup'])
+            ->defaults('voucherType', 'agrai')->name('vouchers.agrai.lookup');
+        Route::post('/vouchers/agrai', [VoucherController::class, 'store'])
             ->defaults('voucherType', 'agrai')->name('vouchers.agrai.store');
+        Route::delete('/vouchers/agrai/{voucher}', [VoucherController::class, 'destroy'])
+            ->whereNumber('voucher')->defaults('voucherType', 'agrai')->name('vouchers.agrai.destroy');
         Route::get('/vouchers/jv', [ClientPortalController::class, 'page'])
             ->defaults('page', 'vouchers.jv')->name('vouchers.jv');
         Route::post('/vouchers/jv', [ClientPortalController::class, 'storeVoucher'])

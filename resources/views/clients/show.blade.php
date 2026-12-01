@@ -90,6 +90,11 @@
                     </div>
 
                     <div>
+                        <label class="block text-purple-200 text-sm mb-1">Store Name</label>
+                        <p class="text-white">{{ $client->shop_name ?? '-' }}</p>
+                    </div>
+
+                    <div>
                         <label class="block text-purple-200 text-sm mb-1">City</label>
                         <p class="text-white">{{ $client->city ?? '-' }}</p>
                     </div>

@@ -79,10 +79,13 @@ body{font-family:'Noto Nastaliq Urdu',serif;background:#b8daff;height:100vh;disp
 .tot-row input{width:100%;height:30px;font-size:15px;font-weight:800;padding:2px 5px;border:0;border-radius:0;font-family:inherit;text-align:right;background:#add8e6}
 .tot-row input[readonly]{background:#add8e6}
 .charges-card{grid-column:2;grid-row:1;background:transparent;border:0;border-radius:0;padding:0;min-width:0;margin-top:-8px}
-.charge-row{display:grid;grid-template-columns:94px 80px 80px;align-items:center;gap:3px;margin:0 0 2px}
+.charge-row{display:grid;grid-template-columns:68px 48px 48px 82px;align-items:center;gap:3px;margin:0 0 2px}
 .charge-row label{font-size:12px;line-height:22px;white-space:nowrap}
-.charge-row input{width:100%;height:24px;min-width:0;font-size:13px;font-weight:700;padding:2px 4px;border:1px solid #777;border-radius:0;font-family:Arial,sans-serif;text-align:right;background:#fff}
+.charge-row input,.charge-row select{width:100%;height:24px;min-width:0;font-size:12px;font-weight:700;padding:2px 3px;border:1px solid #777;border-radius:0;font-family:inherit;text-align:right;background:#fff}
 .charge-row .c-amt{background:#add8e6;border-color:#567586}
+.charge-row .charge-customer-select{grid-column:1/-1}
+.charge-row .charge-customer-select[hidden]{display:none}
+.charge-row.cash-payment{grid-template-columns:68px 48px 48px}
 .btn-row{display:flex;gap:4px;margin:4px 0 0;flex-wrap:wrap}
 .btn-complete,.btn-pending{border:0;border-radius:3px;padding:3px 8px;font-size:13px;font-family:inherit;cursor:pointer;font-weight:bold;white-space:nowrap}
 .btn-complete{background:#ffc107;color:#212529}
@@ -118,7 +121,8 @@ tr:hover td{background:#138496}
   #newLineRow{min-width:900px}
   .work-area{grid-template-columns:minmax(0,1fr)}
   .charges-card{grid-column:1;grid-row:2}
-  .charges-card .charge-row{grid-template-columns:100px 1fr 1fr}
+  .charges-card .charge-row{grid-template-columns:85px 1fr 1fr}
+  .charges-card .charge-row.cash-payment{grid-template-columns:85px 1fr 1fr}
   .charges-card{margin-top:0}
   .lot-notice{position:static;width:auto;margin:0 3px 3px}
   .work-area.has-lot-notice .lines-body{margin-top:0}
@@ -290,38 +294,66 @@ tr:hover td{background:#138496}
             <label>کمیشن %</label>
             <input type="number" name="charges[commission_pct]" id="c_comm_pct" min="0" max="100" step="0.1" value="0" oninput="calcCharges()">
             <input type="text" class="c-amt" id="c_comm_amt" readonly>
+            <select name="charge_allocation[Commission]" class="charge-allocation" data-charge-name="Commission" aria-label="کمیشن کس کے ذمے">
+              <option value="party">بیوپاری</option><option value="customer_specific">مخصوص کسٹمر</option><option value="customer_proportional">کسٹمر تقسیم</option>
+            </select>
+            <select name="charge_customer_id[Commission]" class="charge-customer-select" data-charge-name="Commission" aria-label="کمیشن کسٹمر منتخب کریں" hidden></select>
           </div>
           <div class="charge-row">
             <label>کرایہ</label>
             <input type="number" name="charges[karaya]" id="c_karaya" min="0" value="0" oninput="calcCharges()">
             <input type="text" class="c-amt" id="c_karaya_amt" readonly>
+            <select name="charge_allocation[Karaya]" class="charge-allocation" data-charge-name="Karaya" aria-label="کرایہ کس کے ذمے">
+              <option value="party">بیوپاری</option><option value="customer_specific">مخصوص کسٹمر</option><option value="customer_proportional">کسٹمر تقسیم</option>
+            </select>
+            <select name="charge_customer_id[Karaya]" class="charge-customer-select" data-charge-name="Karaya" aria-label="کرایہ کسٹمر منتخب کریں" hidden></select>
           </div>
           <div class="charge-row">
             <label>خرچہ</label>
             <input type="number" name="charges[kharch]" id="c_kharch" min="0" value="0" oninput="calcCharges()">
             <input type="text" class="c-amt" id="c_kharch_amt" readonly>
+            <select name="charge_allocation[Kharch]" class="charge-allocation" data-charge-name="Kharch" aria-label="خرچہ کس کے ذمے">
+              <option value="party">بیوپاری</option><option value="customer_specific">مخصوص کسٹمر</option><option value="customer_proportional">کسٹمر تقسیم</option>
+            </select>
+            <select name="charge_customer_id[Kharch]" class="charge-customer-select" data-charge-name="Kharch" aria-label="خرچہ کسٹمر منتخب کریں" hidden></select>
           </div>
           <div class="charge-row">
             <label>مزدوری</label>
             <input type="number" name="charges[mazdoori]" id="c_maz" min="0" value="0" oninput="calcCharges()">
             <input type="text" class="c-amt" id="c_maz_amt" readonly>
+            <select name="charge_allocation[Mazdoori]" class="charge-allocation" data-charge-name="Mazdoori" aria-label="مزدوری کس کے ذمے">
+              <option value="party">بیوپاری</option><option value="customer_specific">مخصوص کسٹمر</option><option value="customer_proportional">کسٹمر تقسیم</option>
+            </select>
+            <select name="charge_customer_id[Mazdoori]" class="charge-customer-select" data-charge-name="Mazdoori" aria-label="مزدوری کسٹمر منتخب کریں" hidden></select>
           </div>
           <div class="charge-row">
             <label>مارکیٹ</label>
             <input type="number" name="charges[market]" id="c_mkt" min="0" value="0" oninput="calcCharges()">
             <input type="text" class="c-amt" id="c_mkt_amt" readonly>
+            <select name="charge_allocation[Market Fee]" class="charge-allocation" data-charge-name="Market Fee" aria-label="مارکیٹ فیس کس کے ذمے">
+              <option value="party">بیوپاری</option><option value="customer_specific">مخصوص کسٹمر</option><option value="customer_proportional">کسٹمر تقسیم</option>
+            </select>
+            <select name="charge_customer_id[Market Fee]" class="charge-customer-select" data-charge-name="Market Fee" aria-label="مارکیٹ فیس کسٹمر منتخب کریں" hidden></select>
           </div>
           <div class="charge-row">
             <label>منشیانہ</label>
             <input type="number" name="charges[munshiana]" id="c_mun" min="0" value="0" oninput="calcCharges()">
             <input type="text" class="c-amt" id="c_mun_amt" readonly>
+            <select name="charge_allocation[Munshiana]" class="charge-allocation" data-charge-name="Munshiana" aria-label="منشیانہ کس کے ذمے">
+              <option value="party">بیوپاری</option><option value="customer_specific">مخصوص کسٹمر</option><option value="customer_proportional">کسٹمر تقسیم</option>
+            </select>
+            <select name="charge_customer_id[Munshiana]" class="charge-customer-select" data-charge-name="Munshiana" aria-label="منشیانہ کسٹمر منتخب کریں" hidden></select>
           </div>
           <div class="charge-row">
             <label>سٹور کرایہ</label>
             <input type="number" name="charges[stor_karaya]" id="c_stor" min="0" value="0" oninput="calcCharges()">
             <input type="text" class="c-amt" id="c_stor_amt" readonly>
+            <select name="charge_allocation[Store Rent]" class="charge-allocation" data-charge-name="Store Rent" aria-label="سٹور کرایہ کس کے ذمے">
+              <option value="party">بیوپاری</option><option value="customer_specific">مخصوص کسٹمر</option><option value="customer_proportional">کسٹمر تقسیم</option>
+            </select>
+            <select name="charge_customer_id[Store Rent]" class="charge-customer-select" data-charge-name="Store Rent" aria-label="سٹور کرایہ کسٹمر منتخب کریں" hidden></select>
           </div>
-          <div class="charge-row">
+          <div class="charge-row cash-payment">
             <label>نقدی بل</label>
             <input type="number" name="charges[naqdi]" id="c_naqdi" min="0" value="0" oninput="calcCharges()">
           </div>
@@ -412,6 +444,42 @@ const CUSTOMERS = @json($customers->keyBy('code'));
 const MARFAT  = @json($marfatList->keyBy('code'));
 const ITEMS   = @json($items->keyBy('code'));
 const EDITABLE_BILL = @json($editableBill);
+const OLD_CHARGE_ALLOCATIONS = @json(old('charge_allocation', []));
+const OLD_CHARGE_CUSTOMERS = @json(old('charge_customer_id', []));
+
+function syncChargeCustomerOptions(){
+    const invoiceCustomers = new Map();
+    lines.forEach(line => {
+        if(line.cid){
+            invoiceCustomers.set(String(line.cid), {
+                code: line.customerCode || '',
+                name: line.curname || '',
+            });
+        }
+    });
+
+    document.querySelectorAll('.charge-row').forEach(row => {
+        const allocation = row.querySelector('.charge-allocation');
+        const customerSelect = row.querySelector('.charge-customer-select');
+        if(!allocation || !customerSelect) return;
+
+        const selectedCustomerId = customerSelect.options.length > 1
+            ? customerSelect.value
+            : (customerSelect.dataset.selectedCustomer || '');
+        customerSelect.replaceChildren(new Option('کسٹمر منتخب کریں', ''));
+        invoiceCustomers.forEach((customer, accountId) => {
+            const option = new Option(
+                `${customer.code ? customer.code + ' - ' : ''}${customer.name}`,
+                accountId
+            );
+            customerSelect.add(option);
+        });
+
+        customerSelect.value = invoiceCustomers.has(String(selectedCustomerId)) ? String(selectedCustomerId) : '';
+        customerSelect.dataset.selectedCustomer = customerSelect.value;
+        customerSelect.hidden = allocation.value !== 'customer_specific';
+    });
+}
 
 let lineCount = 0;
 let lines = [];   // { cid, cname, date, nag, wazan, rate, jins, lagana, t2rate, amt }
@@ -689,6 +757,7 @@ function renderLines(){
         `;
         body.appendChild(row);
     });
+    syncChargeCustomerOptions();
 }
 
 function updateLineField(i, field, value){
@@ -766,7 +835,7 @@ function updateTotals(){
         let partyAmt, diff;
         if(t2 > 0){
             partyAmt = wazan>0 ? wazan*t2 : nag*t2;
-            diff     = nag * (rate - t2);
+            diff     = (wazan > 0 ? wazan : nag) * (rate - t2);
         } else {
             partyAmt = wazan>0 ? wazan*rate : nag*rate;
             diff     = 0;
@@ -821,9 +890,22 @@ function calcCharges(){
     document.getElementById('c_stor_amt').value  = storA;
 
     const totalExp = commAmt + karayaA + kharchA + mazA + mktA + munA + storA + naqdi;
+    const partyCharges = Array.from(document.querySelectorAll('.charge-row')).reduce((total, row) => {
+        const amountInput = row.querySelector('.c-amt');
+        const allocation = row.querySelector('.charge-allocation');
+        if(!amountInput || (allocation && allocation.value !== 'party')) return total;
+        return total + (parseFloat(amountInput.value) || 0);
+    }, naqdi);
     document.getElementById('t_exp').value  = Number(totalExp.toFixed(2));
-    document.getElementById('t_safi').value = Number((gross - totalExp).toFixed(2));
+    document.getElementById('t_safi').value = Number((gross - partyCharges).toFixed(2));
 }
+
+document.querySelectorAll('.charge-allocation').forEach(select => {
+    select.addEventListener('change', function(){
+        syncChargeCustomerOptions();
+        calcCharges();
+    });
+});
 
 // ═══════════════════════════════════════════════
 // FORM VALIDATION — ensure at least 1 line
@@ -915,7 +997,20 @@ if(EDITABLE_BILL){
         'Cash Payment': 'c_naqdi',
     };
     Object.entries(chargeInputs).forEach(([name, inputId]) => {
-        document.getElementById(inputId).value = EDITABLE_BILL.charges[name] || 0;
+        const charge = EDITABLE_BILL.charges[name] || {};
+        document.getElementById(inputId).value = name === 'Cash Payment'
+            ? (charge.amount || 0)
+            : (charge.rate || 0);
+
+        const allocation = document.querySelector(`.charge-allocation[data-charge-name="${name}"]`);
+        const customerSelect = document.querySelector(`.charge-customer-select[data-charge-name="${name}"]`);
+        if(allocation){
+            allocation.value = OLD_CHARGE_ALLOCATIONS[name] || charge.allocation_type || 'party';
+        }
+        if(customerSelect){
+            customerSelect.dataset.selectedCustomer =
+                OLD_CHARGE_CUSTOMERS[name] || charge.customer_account_id || '';
+        }
     });
 
     lines = EDITABLE_BILL.lines.map((line, index) => ({
@@ -941,6 +1036,18 @@ if(EDITABLE_BILL){
     lineCount = lines.length;
     renderLines();
     updateTotals();
+} else {
+    document.querySelectorAll('.charge-allocation').forEach(select => {
+        const chargeName = select.dataset.chargeName;
+        if(OLD_CHARGE_ALLOCATIONS[chargeName]){
+            select.value = OLD_CHARGE_ALLOCATIONS[chargeName];
+        }
+    });
+    document.querySelectorAll('.charge-customer-select').forEach(select => {
+        select.dataset.selectedCustomer = OLD_CHARGE_CUSTOMERS[select.dataset.chargeName] || '';
+    });
+    syncChargeCustomerOptions();
+    calcCharges();
 }
 
 // Enter key moves to next field

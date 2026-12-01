@@ -11,7 +11,7 @@ class ClientDatabaseProvisioner
      * Provision a new client database.
      * Creates DB, creates dedicated MySQL user, runs all client migrations.
      */
-    public function provision(string $dbName, string $slug): array
+    public function provision(string $dbName, string $slug, string $firmName, ?string $shopName): array
     {
         $results = [];
 
@@ -27,7 +27,7 @@ class ClientDatabaseProvisioner
 
         // 2. Run client migrations on the new database
         try {
-            $this->runClientMigrations($dbName);
+            $this->runClientMigrations($dbName, $firmName, $shopName);
             $results['migrations_run'] = true;
             Log::info("Migrations completed for: {$dbName}");
         } catch (\Throwable $e) {
@@ -62,7 +62,7 @@ class ClientDatabaseProvisioner
      * Run all client-side migrations on the specified database.
      * Uses a temporary connection override.
      */
-    protected function runClientMigrations(string $dbName): void
+    protected function runClientMigrations(string $dbName, string $firmName, ?string $shopName): void
     {
         // Build a temporary connection config pointing to the new DB
         $masterConfig = config('database.connections.mysql');
@@ -76,6 +76,21 @@ class ClientDatabaseProvisioner
         // Test the connection first
         DB::connection('client_provisioning')->statement('SELECT 1');
 
+        // Seed firm/shop name into settings for migrations that need them
+        if (! empty($firmName)) {
+            DB::connection('client_provisioning')->table('settings')->upsert(
+                [['key' => 'firm_name', 'value' => $firmName, 'created_at' => now(), 'updated_at' => now()]],
+                ['key'],
+                ['value', 'updated_at']
+            );
+        }
+        if (! empty($shopName)) {
+            DB::connection('client_provisioning')->table('settings')->upsert(
+                [['key' => 'shop_name', 'value' => $shopName, 'created_at' => now(), 'updated_at' => now()]],
+                ['key'],
+                ['value', 'updated_at']
+            );
+        }
         // Run each migration file in order
         $migrationPath = database_path('migrations/client');
 
@@ -93,6 +108,20 @@ class ClientDatabaseProvisioner
         foreach ($files as $file) {
             $migration = require $file;
             if (method_exists($migration, 'up')) {
+                if (basename($file) === '0017_seed_default_accounts_and_roles.php') {
+                    $settings = DB::connection('client_provisioning')->table('settings');
+                    $settings->updateOrInsert(
+                        ['key' => 'firm_name'],
+                        ['value' => $firmName, 'created_at' => now(), 'updated_at' => now()],
+                    );
+                    if ($shopName !== null && trim($shopName) !== '') {
+                        $settings->updateOrInsert(
+                            ['key' => 'shop_name'],
+                            ['value' => trim($shopName), 'created_at' => now(), 'updated_at' => now()],
+                        );
+                    }
+                }
+
                 // Temporarily swap default connection
                 $originalConnection = DB::getDefaultConnection();
                 DB::setDefaultConnection('client_provisioning');

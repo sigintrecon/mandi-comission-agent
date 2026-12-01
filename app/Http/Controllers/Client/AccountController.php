@@ -9,6 +9,8 @@ use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class AccountController extends Controller
@@ -26,6 +28,7 @@ class AccountController extends Controller
         abort_unless($client instanceof Client, 404);
 
         $db = $this->databases->connection($client);
+        $hasMarfatAccountColumn = Schema::connection('client_portal')->hasColumn('accounts', 'marfat_account_id');
 
         $accountTypes = $db->table('account_types')
             ->orderByRaw("CASE WHEN name_en = 'Customer' THEN 0 ELSE 1 END")
@@ -36,11 +39,15 @@ class AccountController extends Controller
             ->orderByRaw("CASE WHEN name_en = 'New' THEN 0 ELSE 1 END")
             ->get();
 
-        // Account codes are stored as strings, so cast them before finding the numeric maximum.
-        $lastCode = $db->table('accounts')
-            ->selectRaw('MAX(CAST(code AS UNSIGNED)) as max_code')
-            ->value('max_code');
-        $nextCode = $lastCode ? ((int) preg_replace('/\D/', '', $lastCode) + 1) : 4001;
+        $nextCode = 100;
+        if (Schema::connection('client_portal')->hasTable('doc_sequences')) {
+            $nextCode = (int) ($db->table('doc_sequences')
+                ->where('doc_type', 'account:user')
+                ->value('current_number') ?? 100);
+        }
+        while ($db->table('accounts')->where('code', (string) $nextCode)->exists()) {
+            $nextCode++;
+        }
 
         // Cities list from existing accounts
         $cities = $db->table('accounts')
@@ -51,12 +58,12 @@ class AccountController extends Controller
             ->pluck('city');
 
         // Existing accounts list (latest first, limit 200)
-        $accounts = $db->table('accounts as a')
+        $accountsQuery = $db->table('accounts as a')
             ->join('account_types as t', 't.id', '=', 'a.account_type_id')
             ->leftJoin('recovery_groups as r', 'r.id', '=', 'a.recovery_group_id')
             ->orderByDesc('a.id')
             ->limit(200)
-            ->get([
+            ->select([
                 'a.id',
                 'a.code',
                 'a.name_ur',
@@ -73,9 +80,16 @@ class AccountController extends Controller
                 'a.opening_credit',
                 'a.created_at',
             ]);
+        if ($hasMarfatAccountColumn) {
+            $accountsQuery->addSelect('a.marfat_account_id');
+        }
+        $accounts = $accountsQuery->get();
+        $marfatAccounts = $db->table('accounts')
+            ->orderBy('code')
+            ->get(['id', 'code', 'name_ur']);
 
         return view('portal.accounts.create', compact(
-            'client', 'accountTypes', 'recoveryGroups',
+            'client', 'accountTypes', 'recoveryGroups', 'marfatAccounts', 'hasMarfatAccountColumn',
             'nextCode', 'cities', 'accounts'
         ));
     }
@@ -90,24 +104,28 @@ class AccountController extends Controller
         ]);
         $code = trim($validated['code']);
 
-        $account = $this->databases->connection($client)
+        $accountQuery = $this->databases->connection($client)
             ->table('accounts')
-            ->where('code', $code)
-            ->first([
-                'id',
-                'code',
-                'account_type_id',
-                'recovery_group_id',
-                'name_ur',
-                'name_en',
-                'city',
-                'phone',
-                'commission_pct',
-                'bank_details',
-                'opening_credit',
-                'opening_debit',
-                'created_at',
-            ]);
+            ->where('code', $code);
+        $accountColumns = [
+            'id',
+            'code',
+            'account_type_id',
+            'recovery_group_id',
+            'name_ur',
+            'name_en',
+            'city',
+            'phone',
+            'commission_pct',
+            'bank_details',
+            'opening_credit',
+            'opening_debit',
+            'created_at',
+        ];
+        if (Schema::connection('client_portal')->hasColumn('accounts', 'marfat_account_id')) {
+            $accountColumns[] = 'marfat_account_id';
+        }
+        $account = $accountQuery->first($accountColumns);
 
         if ($account !== null) {
             $account->created_date = substr((string) $account->created_at, 0, 10);
@@ -143,7 +161,11 @@ class AccountController extends Controller
             'bank_details' => ['nullable', 'string', 'max:500'],
             'opening_balance' => ['nullable', 'numeric', 'min:0'],
             'opening_balance_side' => ['required', 'in:jama,banam'],
+            'marfat_account_id' => ['nullable', 'integer', 'exists:client_portal.accounts,id'],
         ]);
+        if (! Schema::connection('client_portal')->hasColumn('accounts', 'marfat_account_id')) {
+            unset($validated['marfat_account_id']);
+        }
         $validated['code'] = trim($validated['code']);
         $openingBalance = $validated['opening_balance'] ?? 0;
 
@@ -164,12 +186,22 @@ class AccountController extends Controller
                 : now(),
             'updated_at' => now(),
         ];
+        if (array_key_exists('marfat_account_id', $validated)) {
+            $accountData['marfat_account_id'] = $validated['marfat_account_id'] ?: null;
+        }
 
         $existingAccount = $db->table('accounts')
             ->where('code', $validated['code'])
             ->first(['id']);
 
         if ($existingAccount !== null) {
+            if (($accountData['marfat_account_id'] ?? null) !== null
+                && (int) $accountData['marfat_account_id'] === (int) $existingAccount->id) {
+                throw ValidationException::withMessages([
+                    'marfat_account_id' => 'ایک کھاتہ اپنی معرفت خود نہیں ہو سکتا۔',
+                ]);
+            }
+
             $db->table('accounts')
                 ->where('id', $existingAccount->id)
                 ->update($accountData);
@@ -180,10 +212,45 @@ class AccountController extends Controller
         }
 
         try {
-            $db->table('accounts')->insert([
-                ...$accountData,
-                'is_active' => true,
-            ]);
+            $db->transaction(function () use ($db, $accountData, $validated): void {
+                if (ctype_digit($validated['code'])) {
+                    if (! Schema::connection('client_portal')->hasTable('doc_sequences')) {
+                        throw ValidationException::withMessages([
+                            'code' => 'The account-number sequence is not configured for this tenant.',
+                        ]);
+                    }
+
+                    $sequence = $db->table('doc_sequences')
+                        ->where('doc_type', 'account:user')
+                        ->lockForUpdate()
+                        ->first();
+                    if ($sequence === null) {
+                        throw ValidationException::withMessages([
+                            'code' => 'The account-number sequence is not configured for this tenant.',
+                        ]);
+                    }
+
+                    $nextCode = (int) $sequence->current_number;
+                    while ($db->table('accounts')->where('code', (string) $nextCode)->exists()) {
+                        $nextCode++;
+                    }
+                    if ((string) $nextCode !== $validated['code']) {
+                        throw ValidationException::withMessages([
+                            'code' => 'Use the next available system account number: '.$nextCode.'.',
+                        ]);
+                    }
+
+                    $db->table('doc_sequences')->where('id', $sequence->id)->update([
+                        'current_number' => $nextCode + 1,
+                        'updated_at' => now(),
+                    ]);
+                }
+
+                $db->table('accounts')->insert([
+                    ...$accountData,
+                    'is_active' => true,
+                ]);
+            });
         } catch (QueryException $exception) {
             if (! $db->table('accounts')->where('code', $validated['code'])->exists()) {
                 throw $exception;

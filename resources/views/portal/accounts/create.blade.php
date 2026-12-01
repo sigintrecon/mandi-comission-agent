@@ -165,11 +165,16 @@ tr:hover td{background:#138496}
             <label>تاریخ</label>
             <input type="date" name="created_date" value="{{ old('created_date', date('Y-m-d')) }}">
           </div>
+          @php
+            $selectedAccountTypeId = old('account_type_id', $accountTypes->first()->id ?? null);
+            $selectedAccountType = $accountTypes->firstWhere('id', $selectedAccountTypeId);
+            $defaultOpeningBalanceSide = old('opening_balance_side', $selectedAccountType->normal_balance ?? 'jama');
+          @endphp
           <div class="fg w-type">
             <label>ٹائپ</label>
             <select name="account_type_id" id="account_type_id" required>
               @foreach($accountTypes as $type)
-                <option value="{{ $type->id }}" @selected(old('account_type_id', $accountTypes->first()->id ?? null) == $type->id)>
+                <option value="{{ $type->id }}" data-normal-balance="{{ $type->normal_balance }}" @selected($selectedAccountTypeId == $type->id)>
                   {{ $type->name_ur }} ({{ $type->name_en }})
                 </option>
               @endforeach
@@ -213,6 +218,19 @@ tr:hover td{background:#138496}
             <label>تفصیلات</label>
             <input name="bank_details" value="{{ old('bank_details') }}">
           </div>
+          @if ($hasMarfatAccountColumn)
+            <div class="fg w-md">
+              <label for="marfat_account_id">معرفت</label>
+              <select name="marfat_account_id" id="marfat_account_id">
+                <option value="">منتخب نہیں</option>
+                @foreach ($marfatAccounts as $marfatAccount)
+                  <option value="{{ $marfatAccount->id }}" @selected((string) old('marfat_account_id') === (string) $marfatAccount->id)>
+                    {{ $marfatAccount->code }} - {{ $marfatAccount->name_ur }}
+                  </option>
+                @endforeach
+              </select>
+            </div>
+          @endif
           <div class="fg w-amt">
             <label>اوپننگ بیلنس</label>
             <input type="number" name="opening_balance" min="0" step="0.01"
@@ -221,8 +239,8 @@ tr:hover td{background:#138496}
           <div class="fg w-side">
             <label>جمع / بنام</label>
             <select name="opening_balance_side" id="opening_balance_side" required>
-              <option value="jama" @selected(old('opening_balance_side', 'jama') === 'jama')>جمع (Credit)</option>
-              <option value="banam" @selected(old('opening_balance_side', 'jama') === 'banam')>بنام (Debit)</option>
+              <option value="jama" @selected($defaultOpeningBalanceSide === 'jama')>جمع (Credit)</option>
+              <option value="banam" @selected($defaultOpeningBalanceSide === 'banam')>بنام (Debit)</option>
             </select>
           </div>
           <div class="fg" style="justify-content:flex-end;padding-top:22px">
@@ -320,11 +338,20 @@ const accountCode = document.getElementById('code');
 const accountLookupUrl = @json(route('client.portal.accounts.lookup', ['slug' => $client->slug]));
 const today = @json(now()->toDateString());
 const lookupStatus = document.getElementById('accountLookupStatus');
+const accountTypeSelect = document.getElementById('account_type_id');
+const openingBalanceSideSelect = document.getElementById('opening_balance_side');
 let loadedAccountCode = null;
 let lookupCheckedCode = null;
 let lookupPromise = null;
 let lookupPromiseCode = null;
 let lookupTimer = null;
+
+function syncOpeningBalanceSide(){
+  const normalBalance = accountTypeSelect.selectedOptions[0]?.dataset.normalBalance;
+  if (normalBalance === 'jama' || normalBalance === 'banam') {
+    openingBalanceSideSelect.value = normalBalance;
+  }
+}
 
 function clearAccountFields() {
   [
@@ -337,6 +364,7 @@ function clearAccountFields() {
     'phone',
     'commission_pct',
     'bank_details',
+    'marfat_account_id',
     'opening_balance',
     'opening_balance_side',
   ].forEach(function(name) {
@@ -351,7 +379,10 @@ function clearAccountFields() {
       }
     }
   });
+  syncOpeningBalanceSide();
 }
+
+accountTypeSelect.addEventListener('change', syncOpeningBalanceSide);
 
 function showLookupStatus(message) {
   lookupStatus.textContent = message;
