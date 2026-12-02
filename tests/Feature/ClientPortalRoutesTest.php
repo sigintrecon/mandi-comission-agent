@@ -53,6 +53,342 @@ class ClientPortalRoutesTest extends TestCase
             ->assertSee(route('client.portal.ai-settings', ['slug' => $client->slug]));
     }
 
+    public function test_client_list_and_report_pages_render_without_records(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        $this->createTenantSaleBillSearchTables($client);
+        $session = [
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+            ],
+        ];
+
+        $this->withSession($session)
+            ->get(route('client.portal.reports.dailybook', ['slug' => $client->slug]))
+            ->assertOk()
+            ->assertSee('اس وقت دکھانے کے لیے کوئی ریکارڈ موجود نہیں۔');
+    }
+
+    public function test_fresh_tenant_migrations_provision_one_company_account_and_a_separate_store_account(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        app(ClientPortalDatabase::class)->connection($client);
+        config(['database.connections.client_provisioning' => config('database.connections.client_portal')]);
+        DB::purge('client_provisioning');
+
+        Schema::connection('client_portal')->create('account_types', function ($table): void {
+            $table->id();
+            $table->string('name_en')->unique();
+            $table->string('name_ur')->unique();
+            $table->string('normal_balance');
+            $table->boolean('is_system')->default(false);
+            $table->timestamps();
+        });
+        Schema::connection('client_portal')->create('accounts', function ($table): void {
+            $table->id();
+            $table->string('code')->unique();
+            $table->unsignedBigInteger('account_type_id');
+            $table->string('name_ur');
+            $table->string('name_en')->nullable();
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+        });
+        Schema::connection('client_portal')->create('account_roles', function ($table): void {
+            $table->id();
+            $table->string('role_key')->unique();
+            $table->unsignedBigInteger('account_id');
+            $table->timestamps();
+        });
+        Schema::connection('client_portal')->create('charge_heads', function ($table): void {
+            $table->id();
+            $table->string('name_en')->unique();
+            $table->unsignedBigInteger('account_id');
+            $table->timestamps();
+        });
+        Schema::connection('client_portal')->create('settings', function ($table): void {
+            $table->id();
+            $table->string('key')->unique();
+            $table->text('value')->nullable();
+            $table->timestamps();
+        });
+        Schema::connection('client_portal')->create('doc_sequences', function ($table): void {
+            $table->id();
+            $table->string('doc_type')->unique();
+            $table->string('prefix')->nullable();
+            $table->unsignedBigInteger('current_number');
+            $table->string('reset_policy')->default('never');
+            $table->timestamps();
+        });
+        DB::connection('client_portal')->table('account_types')->insert([
+            ['name_en' => 'Party', 'name_ur' => 'بیوپاری', 'normal_balance' => 'jama'],
+            ['name_en' => 'Customer', 'name_ur' => 'گاہک', 'normal_balance' => 'banam'],
+            ['name_en' => 'Cash', 'name_ur' => 'نقدی', 'normal_balance' => 'banam'],
+            ['name_en' => 'Income', 'name_ur' => 'آمدنی', 'normal_balance' => 'jama'],
+            ['name_en' => 'Expense', 'name_ur' => 'خرچہ', 'normal_balance' => 'banam'],
+            ['name_en' => 'Store Khata', 'name_ur' => 'سٹور کھاتہ', 'normal_balance' => 'banam'],
+        ]);
+        DB::connection('client_portal')->table('charge_heads')->insert(
+            collect(['Commission', 'Karaya', 'Kharch', 'Mazdoori', 'Market Fee', 'Munshiana', 'Store Rent', 'Cash Payment'])
+                ->map(fn (string $name): array => ['name_en' => $name, 'account_id' => 1])
+                ->all()
+        );
+        DB::connection('client_portal')->table('settings')->insert([
+            ['key' => 'firm_name', 'value' => 'Test Firm'],
+            ['key' => 'shop_name', 'value' => 'Test Shop'],
+        ]);
+
+        (require database_path('migrations/client/0016_seed_system_accounts_and_roles.php'))->up();
+        (require database_path('migrations/client/0017_seed_default_accounts_and_roles.php'))->up();
+        (require database_path('migrations/client/0018_backfill_store_account_name.php'))->up();
+        (require database_path('migrations/client/0018_firm_and_store_accounts.php'))->up();
+        $database = DB::connection('client_portal');
+        $this->assertSame('Test Shop', $database->table('accounts')->where('code', '13')->value('name_ur'));
+        $database->table('settings')->where('key', 'shop_name')->update(['value' => 'Test Firm']);
+        $database->table('accounts')->where('code', '12')->update([
+            'account_type_id' => $database->table('account_types')->where('name_en', 'Expense')->value('id'),
+            'name_ur' => 'Test Shop',
+            'name_en' => 'Store Account',
+        ]);
+        $database->table('accounts')->where('code', '13')->update([
+            'account_type_id' => $database->table('account_types')->where('name_en', 'Expense')->value('id'),
+            'name_ur' => 'Test Firm',
+            'name_en' => 'Company Account',
+        ]);
+        $database->table('account_roles')->where('role_key', 'commission')->update([
+            'account_id' => $database->table('accounts')->where('code', '2')->value('id'),
+        ]);
+        $database->table('account_roles')->where('role_key', 'store_rent')->update([
+            'account_id' => $database->table('accounts')->where('code', '12')->value('id'),
+        ]);
+        Schema::connection('client_portal')->create('vouchers', function ($table): void {
+            $table->id();
+            $table->string('inv_no');
+            $table->string('voucher_type');
+            $table->date('voucher_date');
+            $table->unsignedBigInteger('account_id')->nullable();
+            $table->decimal('amount', 15, 2)->default(0);
+            $table->string('status')->default('posted');
+            $table->timestamps();
+        });
+        Schema::connection('client_portal')->create('ledger_txns', function ($table): void {
+            $table->id();
+            $table->string('idempotency_key')->unique();
+            $table->string('source_type');
+            $table->unsignedBigInteger('source_id')->nullable();
+            $table->date('entry_date');
+            $table->string('narration')->nullable();
+            $table->timestamps();
+        });
+        Schema::connection('client_portal')->create('ledger_entries', function ($table): void {
+            $table->id();
+            $table->unsignedBigInteger('ledger_txn_id');
+            $table->unsignedBigInteger('account_id');
+            $table->decimal('debit', 15, 2)->default(0);
+            $table->decimal('credit', 15, 2)->default(0);
+            $table->string('narration')->nullable();
+            $table->timestamps();
+        });
+        Schema::connection('client_portal')->create('voucher_lines', function ($table): void {
+            $table->id();
+            $table->unsignedBigInteger('voucher_id');
+            $table->unsignedBigInteger('account_id');
+            $table->decimal('debit', 15, 2)->default(0);
+            $table->decimal('credit', 15, 2)->default(0);
+            $table->string('narration')->nullable();
+            $table->timestamps();
+        });
+        $customerAccountId = DB::connection('client_portal')->table('accounts')->insertGetId([
+            'code' => '100',
+            'account_type_id' => DB::connection('client_portal')->table('account_types')->where('name_en', 'Customer')->value('id'),
+            'name_ur' => 'کسٹمر',
+            'name_en' => 'Customer',
+            'is_active' => true,
+        ]);
+        $agraiVoucherId = DB::connection('client_portal')->table('vouchers')->insertGetId([
+            'inv_no' => '1',
+            'voucher_type' => 'agrai',
+            'voucher_date' => '2026-12-01',
+            'account_id' => $customerAccountId,
+            'amount' => 10,
+            'status' => 'reversed',
+        ]);
+        $legacyVoucherId = DB::connection('client_portal')->table('vouchers')->insertGetId([
+            'inv_no' => '2',
+            'voucher_type' => 'credit',
+            'voucher_date' => '2026-12-01',
+            'account_id' => DB::connection('client_portal')->table('accounts')->where('code', '2')->value('id'),
+            'amount' => 5,
+            'status' => 'posted',
+        ]);
+        DB::connection('client_portal')->table('voucher_lines')->insert([
+            'voucher_id' => $legacyVoucherId,
+            'account_id' => DB::connection('client_portal')->table('accounts')->where('code', '3')->value('id'),
+            'debit' => 0,
+            'credit' => 5,
+        ]);
+        foreach ([
+            ['legacy-commission', 'bill', 1],
+            ['legacy-lagana', 'bill', 2],
+            ['agrai-original', 'voucher_reversed', $agraiVoucherId],
+            ['agrai-reversal', 'voucher_reversal', $agraiVoucherId],
+        ] as [$key, $sourceType, $sourceId]) {
+            DB::connection('client_portal')->table('ledger_txns')->insert([
+                'idempotency_key' => $key,
+                'source_type' => $sourceType,
+                'source_id' => $sourceId,
+                'entry_date' => '2026-12-01',
+                'narration' => $key,
+            ]);
+        }
+        $transactionIds = DB::connection('client_portal')->table('ledger_txns')->pluck('id', 'idempotency_key');
+        DB::connection('client_portal')->table('ledger_entries')->insert([
+            [
+                'ledger_txn_id' => $transactionIds['legacy-commission'],
+                'account_id' => DB::connection('client_portal')->table('accounts')->where('code', '2')->value('id'),
+                'debit' => 0,
+                'credit' => 5,
+            ],
+            [
+                'ledger_txn_id' => $transactionIds['legacy-lagana'],
+                'account_id' => DB::connection('client_portal')->table('accounts')->where('code', '3')->value('id'),
+                'debit' => 0,
+                'credit' => 7,
+            ],
+            [
+                'ledger_txn_id' => $transactionIds['agrai-original'],
+                'account_id' => DB::connection('client_portal')->table('accounts')->where('code', '1')->value('id'),
+                'debit' => 10,
+                'credit' => 0,
+            ],
+            [
+                'ledger_txn_id' => $transactionIds['agrai-original'],
+                'account_id' => $customerAccountId,
+                'debit' => 0,
+                'credit' => 10,
+            ],
+            [
+                'ledger_txn_id' => $transactionIds['agrai-reversal'],
+                'account_id' => DB::connection('client_portal')->table('accounts')->where('code', '1')->value('id'),
+                'debit' => 0,
+                'credit' => 10,
+            ],
+            [
+                'ledger_txn_id' => $transactionIds['agrai-reversal'],
+                'account_id' => $customerAccountId,
+                'debit' => 10,
+                'credit' => 0,
+            ],
+        ]);
+        (require database_path('migrations/client/0020_unify_company_income_and_store_accounts.php'))->up();
+        (require database_path('migrations/client/0020_unify_company_income_and_store_accounts.php'))->up();
+        (require database_path('migrations/client/0021_post_agrai_receipts_to_customer_accounts.php'))->up();
+        (require database_path('migrations/client/0021_post_agrai_receipts_to_customer_accounts.php'))->up();
+        (require database_path('migrations/client/0022_post_agrai_income_to_company_account.php'))->up();
+        (require database_path('migrations/client/0022_post_agrai_income_to_company_account.php'))->up();
+
+        $differenceAccount = DB::connection('client_portal')
+            ->table('accounts')
+            ->where('code', '4')
+            ->first();
+        $expenseTypeId = DB::connection('client_portal')
+            ->table('account_types')
+            ->where('name_en', 'Expense')
+            ->value('id');
+        $companyAccount = DB::connection('client_portal')->table('accounts')->where('code', '12')->first();
+        $storeAccount = DB::connection('client_portal')->table('accounts')->where('code', '13')->first();
+        $incomeTypeId = DB::connection('client_portal')
+            ->table('account_types')
+            ->where('name_en', 'Income')
+            ->value('id');
+        $storeTypeId = DB::connection('client_portal')
+            ->table('account_types')
+            ->where('name_en', 'Store Khata')
+            ->value('id');
+
+        $this->assertSame((int) $expenseTypeId, (int) $differenceAccount->account_type_id);
+        $this->assertSame($differenceAccount->id, DB::connection('client_portal')
+            ->table('account_roles')
+            ->where('role_key', 'difference')
+            ->value('account_id'));
+        $this->assertSame((int) $incomeTypeId, (int) $companyAccount->account_type_id);
+        $this->assertSame('Test Firm', $companyAccount->name_ur);
+        $this->assertSame('Company Account', $companyAccount->name_en);
+        $this->assertSame(1, DB::connection('client_portal')
+            ->table('accounts')
+            ->where('name_en', 'Company Account')
+            ->where('is_active', true)
+            ->count());
+        $this->assertSame($companyAccount->id, DB::connection('client_portal')
+            ->table('account_roles')
+            ->where('role_key', 'commission')
+            ->value('account_id'));
+        $this->assertSame($companyAccount->id, DB::connection('client_portal')
+            ->table('account_roles')
+            ->where('role_key', 'lagana')
+            ->value('account_id'));
+        $this->assertSame($companyAccount->id, DB::connection('client_portal')
+            ->table('charge_heads')
+            ->where('name_en', 'Commission')
+            ->value('account_id'));
+        $this->assertSame((int) $storeTypeId, (int) $storeAccount->account_type_id);
+        $this->assertSame('سٹور کھاتہ', $storeAccount->name_ur);
+        $this->assertSame('Store Account', $storeAccount->name_en);
+        $this->assertSame($storeAccount->id, DB::connection('client_portal')
+            ->table('account_roles')
+            ->where('role_key', 'store_rent')
+            ->value('account_id'));
+        $this->assertSame($storeAccount->id, DB::connection('client_portal')
+            ->table('charge_heads')
+            ->where('name_en', 'Store Rent')
+            ->value('account_id'));
+        $legacyIncomeAccountIds = DB::connection('client_portal')
+            ->table('accounts')
+            ->whereIn('code', ['2', '3'])
+            ->pluck('id');
+        $this->assertSame(0, DB::connection('client_portal')
+            ->table('ledger_entries')
+            ->whereIn('account_id', $legacyIncomeAccountIds)
+            ->count());
+        $this->assertSame($companyAccount->id, DB::connection('client_portal')
+            ->table('vouchers')
+            ->where('id', $legacyVoucherId)
+            ->value('account_id'));
+        $this->assertSame($companyAccount->id, DB::connection('client_portal')
+            ->table('voucher_lines')
+            ->where('voucher_id', $legacyVoucherId)
+            ->value('account_id'));
+        $this->assertSame(false, (bool) DB::connection('client_portal')
+            ->table('accounts')
+            ->whereIn('code', ['2', '3'])
+            ->where('is_active', true)
+            ->exists());
+        $this->assertSame(0.0, (float) DB::connection('client_portal')
+            ->table('ledger_entries')
+            ->where('account_id', $customerAccountId)
+            ->whereIn('ledger_txn_id', $transactionIds->only(['agrai-original', 'agrai-reversal'])->values())
+            ->sum('debit'));
+        $this->assertSame(0.0, (float) DB::connection('client_portal')
+            ->table('ledger_entries')
+            ->where('account_id', $customerAccountId)
+            ->whereIn('ledger_txn_id', $transactionIds->only(['agrai-original', 'agrai-reversal'])->values())
+            ->sum('credit'));
+        $this->assertSame(10.0, (float) DB::connection('client_portal')
+            ->table('ledger_entries')
+            ->where('account_id', $companyAccount->id)
+            ->whereIn('ledger_txn_id', $transactionIds->only(['agrai-original', 'agrai-reversal'])->values())
+            ->sum('debit'));
+        $this->assertSame(12.0, (float) DB::connection('client_portal')
+            ->table('ledger_entries')
+            ->where('account_id', $companyAccount->id)
+            ->sum('credit') - DB::connection('client_portal')
+            ->table('ledger_entries')
+            ->where('account_id', $companyAccount->id)
+            ->sum('debit'));
+    }
+
     public function test_khareed_routes_are_not_available(): void
     {
         $client = $this->createActiveClient();
@@ -1328,6 +1664,12 @@ class ClientPortalRoutesTest extends TestCase
                 'is_system' => true,
             ],
             [
+                'name_en' => 'Income',
+                'name_ur' => 'آمدنی',
+                'normal_balance' => 'jama',
+                'is_system' => true,
+            ],
+            [
                 'name_en' => 'Ras',
                 'name_ur' => 'راس',
                 'normal_balance' => 'jama',
@@ -1359,6 +1701,7 @@ class ClientPortalRoutesTest extends TestCase
             ->assertSeeInOrder([
                 'گاہک (Customer)',
                 'بینک (Bank)',
+                'آمدنی (Income)',
                 'راس (Ras)',
                 'اسٹاف (STAFF)',
                 'سٹور کھاتہ (Store Khata)',

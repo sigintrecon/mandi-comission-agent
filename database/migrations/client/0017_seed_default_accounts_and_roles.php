@@ -17,7 +17,6 @@ return new class extends Migration
         ['9', 'کرایہ کھاتہ', 'Rent Account', 'Expense', 'karaya'],
         ['10', 'لوکل کرایہ', 'Local Rent Account', 'Expense', 'local_karaya'],
         ['11', 'زکوٰۃ مدرسہ', 'Zakat Madrasa Account', 'Expense', 'zakat'],
-        ['12', '', null, 'Expense', 'store_rent'],
     ];
 
     private const CHARGE_HEADS = [
@@ -27,7 +26,7 @@ return new class extends Migration
         ['مزدوری', 'Mazdoori', 'per_nag', 5, false, 4],
         ['مارکیٹ', 'Market Fee', 'per_nag', 6, false, 5],
         ['منشیانہ', 'Munshiana', 'per_nag', 7, false, 6],
-        ['سٹور کرایہ', 'Store Rent', 'manual', 12, false, 7],
+        ['سٹور کرایہ', 'Store Rent', 'manual', 8, false, 7],
         ['نقدی بل', 'Cash Payment', 'manual', 1, false, 8],
     ];
 

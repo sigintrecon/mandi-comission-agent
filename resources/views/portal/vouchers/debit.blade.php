@@ -147,7 +147,7 @@
           <input id="amount" name="amount" type="number" min="0.01" step="0.01" value="{{ old('amount') }}" required>
         </div>
         <div class="field balance">
-          <label for="previous-balance">سابقہ رقم</label>
+          <label for="previous-balance">{{ $voucherType === 'agrai' ? 'بقایا رقم' : 'سابقہ رقم' }}</label>
           <input id="previous-balance" type="text" value="0" readonly>
         </div>
 
@@ -200,7 +200,7 @@
         </section>
 
         <section>
-          <div class="table-title">کھاتہ پارٹی لیجر</div>
+          <div class="table-title">{{ $voucherType === 'agrai' ? 'کسٹمر بقایا لیجر' : 'کھاتہ پارٹی لیجر' }}</div>
           <div class="table-wrap">
             <table>
               <thead><tr><th>انوائس</th><th>تاریخ</th><th>تفصیلات</th><th>بنام</th><th>جمع</th><th>بیلنس</th></tr></thead>
@@ -230,12 +230,21 @@
       const deleteButton = document.getElementById('delete-button');
       const saveButton = document.getElementById('save-button');
       let currentBalance = 0;
+      let currentBalanceNormalBalance = 'banam';
       let ledgerRequestVersion = 0;
 
       const formatAmount = (value) => Number(value || 0).toLocaleString('en-PK', {
         minimumFractionDigits: 0,
         maximumFractionDigits: 2,
       });
+      const formatBalance = (value, normalBalance = 'banam') => {
+        const signedBalance = Number(value || 0) * (normalBalance === 'jama' ? -1 : 1);
+        if (signedBalance === 0) {
+          return '0';
+        }
+
+        return `${formatAmount(Math.abs(signedBalance))} ${signedBalance < 0 ? 'جمع' : 'بنام'}`;
+      };
 
       const showStatus = (message) => {
         status.textContent = message;
@@ -250,6 +259,7 @@
       const clearLedger = () => {
         ledgerRequestVersion++;
         currentBalance = 0;
+        currentBalanceNormalBalance = 'banam';
         previousBalanceInput.value = '0';
         document.getElementById('ledger-total-debit').textContent = '0';
         document.getElementById('ledger-total-credit').textContent = '0';
@@ -270,13 +280,14 @@
       const renderLedger = (ledger) => {
         ledgerRows.replaceChildren();
         currentBalance = Number(ledger.balance) || 0;
+        currentBalanceNormalBalance = ledger.account.normal_balance;
         updateBalancePreview();
         document.getElementById('ledger-total-debit').textContent = formatAmount(ledger.total_debit);
         document.getElementById('ledger-total-credit').textContent = formatAmount(ledger.total_credit);
-        document.getElementById('ledger-balance').textContent = formatAmount(ledger.balance);
+        document.getElementById('ledger-balance').textContent = formatBalance(ledger.balance, currentBalanceNormalBalance);
         document.getElementById('party-ledger-total-debit').textContent = formatAmount(ledger.total_debit);
         document.getElementById('party-ledger-total-credit').textContent = formatAmount(ledger.total_credit);
-        document.getElementById('party-ledger-balance').textContent = formatAmount(ledger.balance);
+        document.getElementById('party-ledger-balance').textContent = formatBalance(ledger.balance, currentBalanceNormalBalance);
 
         if (ledger.entries.length === 0) {
           const row = document.createElement('tr');
@@ -294,7 +305,7 @@
             addCell(row, entry.narration);
             addCell(row, formatAmount(entry.debit));
             addCell(row, formatAmount(entry.credit));
-            addCell(row, formatAmount(entry.balance));
+            addCell(row, formatBalance(entry.balance, currentBalanceNormalBalance));
             ledgerRows.appendChild(row);
           });
         }
@@ -303,11 +314,12 @@
 
       const updateBalancePreview = () => {
         const amount = Number(amountInput.value) || 0;
-        const balance = ['credit', 'agrai'].includes(form.dataset.voucherType)
-          ? currentBalance - amount
-          : currentBalance + amount;
+        const increasesNaturalBalance = ['credit', 'agrai'].includes(form.dataset.voucherType)
+          ? currentBalanceNormalBalance === 'jama'
+          : currentBalanceNormalBalance === 'banam';
+        const balance = currentBalance + (increasesNaturalBalance ? amount : -amount);
 
-        previousBalanceInput.value = formatAmount(balance);
+        previousBalanceInput.value = formatBalance(balance, currentBalanceNormalBalance);
       };
 
       const selectedOption = (listId, value) => Array.from(document.getElementById(listId).options)
@@ -332,8 +344,9 @@
       };
 
       const loadPartyLedger = async () => {
-        const accountId = partyIdInput.value;
-        if (!accountId) {
+        const selectedPartyId = partyIdInput.value;
+        const accountId = selectedPartyId;
+        if (!selectedPartyId || !accountId) {
           clearLedger();
           return;
         }
@@ -359,7 +372,7 @@
             throw new Error('کھاتہ پارٹی لیجر لوڈ نہیں ہوسکا۔');
           }
           const ledger = await response.json();
-          if (requestVersion !== ledgerRequestVersion || partyIdInput.value !== accountId) {
+          if (requestVersion !== ledgerRequestVersion || partyIdInput.value !== selectedPartyId) {
             return;
           }
           renderLedger(ledger);
@@ -436,6 +449,11 @@
           }
 
           const data = await response.json();
+          if (data.reusable) {
+            showStatus('یہ حذف شدہ واؤچر نمبر دوبارہ استعمال کیا جا سکتا ہے۔');
+            return;
+          }
+
           const voucher = data.voucher;
           voucherIdInput.value = voucher.id;
           invoiceInput.value = voucher.inv_no;

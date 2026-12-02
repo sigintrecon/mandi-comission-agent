@@ -58,6 +58,29 @@ class ClientDatabaseProvisioner
         }
     }
 
+    public function repairCompanyAccounts(string $dbName): void
+    {
+        config(['database.connections.client_provisioning' => array_merge(
+            config('database.connections.mysql'),
+            ['database' => $dbName],
+        )]);
+        DB::purge('client_provisioning');
+
+        try {
+            DB::connection('client_provisioning')->transaction(function (): void {
+                $migration = require database_path('migrations/client/0020_unify_company_income_and_store_accounts.php');
+                $migration->up();
+                $agraiMigration = require database_path('migrations/client/0021_post_agrai_receipts_to_customer_accounts.php');
+                $agraiMigration->up();
+                $agraiIncomeMigration = require database_path('migrations/client/0022_post_agrai_income_to_company_account.php');
+                $agraiIncomeMigration->up();
+            });
+        } finally {
+            DB::purge('client_provisioning');
+            config(['database.connections.client_provisioning' => null]);
+        }
+    }
+
     /**
      * Run all client-side migrations on the specified database.
      * Uses a temporary connection override.
@@ -76,21 +99,6 @@ class ClientDatabaseProvisioner
         // Test the connection first
         DB::connection('client_provisioning')->statement('SELECT 1');
 
-        // Seed firm/shop name into settings for migrations that need them
-        if (! empty($firmName)) {
-            DB::connection('client_provisioning')->table('settings')->upsert(
-                [['key' => 'firm_name', 'value' => $firmName, 'created_at' => now(), 'updated_at' => now()]],
-                ['key'],
-                ['value', 'updated_at']
-            );
-        }
-        if (! empty($shopName)) {
-            DB::connection('client_provisioning')->table('settings')->upsert(
-                [['key' => 'shop_name', 'value' => $shopName, 'created_at' => now(), 'updated_at' => now()]],
-                ['key'],
-                ['value', 'updated_at']
-            );
-        }
         // Run each migration file in order
         $migrationPath = database_path('migrations/client');
 

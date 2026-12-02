@@ -12,7 +12,7 @@ return new class extends Migration
         ['1',  'نقدی کھاتہ',    'Cash Account',       'Cash'],
         ['2',  'کمیشن کھاتہ',   'Commission Account', 'Income'],
         ['3',  'لگانہ کھاتہ',   'Lagana Account',     'Income'],
-        ['4',  'ڈیفرنس کھاتہ',  'Difference Account', 'Income'],
+        ['4',  'ڈیفرنس کھاتہ',  'Difference Account', 'Expense'],
         ['5',  'مزدوری کھاتہ',  'Labour Account',     'Expense'],
         ['6',  'مارکیٹ فیس',    'Market Fee Account', 'Expense'],
         ['7',  'منشیانہ',       'Munshiana Account',  'Expense'],

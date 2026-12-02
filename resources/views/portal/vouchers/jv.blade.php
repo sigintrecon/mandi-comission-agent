@@ -117,7 +117,8 @@
         <div class="balances">
           <span>کل ڈیبٹ: <b id="total-debit">0.00</b></span>
           <span>کل کریڈٹ: <b id="total-credit">0.00</b></span>
-          <span>بیلنس: <b id="ledger-balance">0.00</b></span>
+          <span>بیلنس: <b id="ledger-balance">0</b></span>
+          <span>جمع کھاتہ بیلنس: <b id="credit-ledger-balance">0</b></span>
         </div>
       </form>
 
@@ -179,17 +180,28 @@
       const ledgerEntries = document.getElementById('ledger-entries');
       const options = [...document.getElementById('account-options').options];
       let selectedAccountBalance = null;
+      let selectedAccountNormalBalance = null;
       let ledgerRequestVersion = 0;
+      let creditLedgerRequestVersion = 0;
 
       const selectedAccount = (code) => options.find((option) => option.value === code.trim());
       const formatAmount = (value) => Number(value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const formatBalance = (value, normalBalance = 'banam') => {
+        const signedBalance = Number(value || 0) * (normalBalance === 'jama' ? -1 : 1);
+        if (signedBalance === 0) {
+          return '0';
+        }
+
+        return `${formatAmount(Math.abs(signedBalance))} ${signedBalance < 0 ? 'جمع' : 'بنام'}`;
+      };
       const showStatus = (message) => { status.textContent = message; };
 
       const renderLedger = (ledger) => {
         document.getElementById('total-debit').textContent = formatAmount(ledger.total_debit);
         document.getElementById('total-credit').textContent = formatAmount(ledger.total_credit);
-        document.getElementById('ledger-balance').textContent = formatAmount(ledger.balance);
+        document.getElementById('ledger-balance').textContent = formatBalance(ledger.balance, ledger.account.normal_balance);
         selectedAccountBalance = Number(ledger.balance);
+        selectedAccountNormalBalance = ledger.account.normal_balance;
         updatePreviousBalance();
         ledgerEntries.replaceChildren();
         if (!ledger.entries.length) {
@@ -202,17 +214,18 @@
         }
         ledger.entries.slice().reverse().forEach((entry) => {
           const row = ledgerEntries.insertRow();
-          [entry.inv_no, entry.date, entry.narration || '', formatAmount(entry.debit), formatAmount(entry.credit), formatAmount(entry.balance)]
+          [entry.inv_no, entry.date, entry.narration || '', formatAmount(entry.debit), formatAmount(entry.credit), formatBalance(entry.balance, ledger.account.normal_balance)]
             .forEach((value) => { row.insertCell().textContent = value; });
         });
       };
 
       const clearLedger = () => {
         selectedAccountBalance = null;
+        selectedAccountNormalBalance = null;
         previousBalanceInput.value = '—';
         document.getElementById('total-debit').textContent = '0.00';
         document.getElementById('total-credit').textContent = '0.00';
-        document.getElementById('ledger-balance').textContent = '0.00';
+        document.getElementById('ledger-balance').textContent = '0';
         ledgerEntries.replaceChildren();
         const row = ledgerEntries.insertRow();
         const cell = row.insertCell();
@@ -224,7 +237,9 @@
       const updatePreviousBalance = () => {
         previousBalanceInput.value = selectedAccountBalance === null
           ? '—'
-          : formatAmount(selectedAccountBalance + Number(amountInput.value || 0));
+          : formatBalance(selectedAccountBalance + (
+            selectedAccountNormalBalance === 'jama' ? -1 : 1
+          ) * Number(amountInput.value || 0), selectedAccountNormalBalance);
       };
 
       const loadDebitLedger = async () => {
@@ -259,6 +274,39 @@
         }
       };
 
+      const loadCreditLedger = async () => {
+        const requestVersion = ++creditLedgerRequestVersion;
+        const accountId = creditIdInput.value;
+        const balanceOutput = document.getElementById('credit-ledger-balance');
+        if (!accountId) {
+          balanceOutput.textContent = '0';
+          return;
+        }
+
+        const url = new URL(form.dataset.ledgerUrl, window.location.origin);
+        url.searchParams.set('account_id', accountId);
+        if (voucherIdInput.value) {
+          url.searchParams.set('exclude_voucher_id', voucherIdInput.value);
+        }
+        try {
+          const response = await fetch(url, { headers: { Accept: 'application/json' } });
+          if (!response.ok) {
+            throw new Error('جمع کھاتہ لیجر لوڈ نہیں ہوسکا۔');
+          }
+          const ledger = await response.json();
+          if (requestVersion !== creditLedgerRequestVersion || creditIdInput.value !== accountId) {
+            return;
+          }
+          balanceOutput.textContent = formatBalance(ledger.balance, ledger.account.normal_balance);
+        } catch (error) {
+          if (requestVersion !== creditLedgerRequestVersion) {
+            return;
+          }
+          balanceOutput.textContent = '—';
+          showStatus(error.message);
+        }
+      };
+
       const selectDebitAccount = () => {
         const option = selectedAccount(debitCodeInput.value);
         debitIdInput.value = option?.dataset.accountId || '';
@@ -270,6 +318,7 @@
         const option = selectedAccount(creditCodeInput.value);
         creditIdInput.value = option?.dataset.accountId || '';
         creditNameInput.value = option?.dataset.accountName || '';
+        loadCreditLedger();
       };
 
       const resetForm = (invoiceNumber = form.dataset.nextInvoice) => {
@@ -277,6 +326,7 @@
         voucherIdInput.value = '';
         debitIdInput.value = '';
         creditIdInput.value = '';
+        document.getElementById('credit-ledger-balance').textContent = '0';
         invoiceInput.value = invoiceNumber;
         dateInput.value = form.dataset.today;
         deleteButton.hidden = true;
@@ -304,6 +354,11 @@
             throw new Error('JV واؤچر تلاش نہیں ہوسکا۔');
           }
           const data = await response.json();
+          if (data.reusable) {
+            showStatus('یہ حذف شدہ JV نمبر دوبارہ استعمال کیا جا سکتا ہے۔');
+            return;
+          }
+
           voucherIdInput.value = data.voucher.id;
           invoiceInput.value = data.voucher.inv_no;
           dateInput.value = data.voucher.voucher_date;
@@ -367,6 +422,7 @@
       });
       document.getElementById('delete-button').addEventListener('keydown', (event) => event.stopPropagation());
       loadDebitLedger();
+      loadCreditLedger();
     })();
   </script>
 </body>

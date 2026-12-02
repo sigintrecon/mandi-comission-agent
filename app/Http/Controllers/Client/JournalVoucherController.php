@@ -74,11 +74,16 @@ class JournalVoucherController extends Controller
         $validated = $request->validate([
             'inv_no' => ['required', 'string', 'max:50'],
         ]);
-        $voucher = $database->table('vouchers')
+        $voucherQuery = $database->table('vouchers')
             ->where('voucher_type', 'jv')
+            ->where('inv_no', trim($validated['inv_no']));
+        $voucher = (clone $voucherQuery)
             ->where('status', 'posted')
-            ->where('inv_no', trim($validated['inv_no']))
             ->first(['id', 'inv_no', 'voucher_date', 'amount', 'narration']);
+
+        if ($voucher === null && $voucherQuery->where('status', 'reversed')->exists()) {
+            return response()->json(['reusable' => true]);
+        }
 
         abort_if($voucher === null, 404);
 
@@ -152,18 +157,37 @@ class JournalVoucherController extends Controller
                 ]);
                 $voucherId = (int) $voucher->id;
             } else {
-                $invoiceNumber = $this->reserveNextInvoiceNumber($database);
-                $voucherId = $database->table('vouchers')->insertGetId([
-                    'inv_no' => $invoiceNumber,
-                    'voucher_type' => 'jv',
-                    'voucher_date' => $validated['voucher_date'],
-                    'account_id' => null,
-                    'amount' => $validated['amount'],
-                    'narration' => $validated['narration'] ?? null,
-                    'status' => 'posted',
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
+                $reusableVoucher = $database->table('vouchers')
+                    ->where('voucher_type', 'jv')
+                    ->where('inv_no', trim($validated['inv_no']))
+                    ->where('status', 'reversed')
+                    ->lockForUpdate()
+                    ->first(['id']);
+
+                if ($reusableVoucher !== null) {
+                    $voucherId = (int) $reusableVoucher->id;
+                    $database->table('voucher_lines')->where('voucher_id', $voucherId)->delete();
+                    $database->table('vouchers')->where('id', $voucherId)->update([
+                        'voucher_date' => $validated['voucher_date'],
+                        'amount' => $validated['amount'],
+                        'narration' => $validated['narration'] ?? null,
+                        'status' => 'posted',
+                        'updated_at' => now(),
+                    ]);
+                } else {
+                    $invoiceNumber = $this->reserveNextInvoiceNumber($database);
+                    $voucherId = $database->table('vouchers')->insertGetId([
+                        'inv_no' => $invoiceNumber,
+                        'voucher_type' => 'jv',
+                        'voucher_date' => $validated['voucher_date'],
+                        'account_id' => null,
+                        'amount' => $validated['amount'],
+                        'narration' => $validated['narration'] ?? null,
+                        'status' => 'posted',
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+                }
             }
 
             $this->ledger->postJournal(

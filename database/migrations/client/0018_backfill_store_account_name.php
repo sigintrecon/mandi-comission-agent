@@ -14,11 +14,11 @@ return new class extends Migration
             ->value('account_id');
 
         if ($accountId === null) {
-            $accountId = $database->table('accounts')->where('code', '12')->value('id');
+            $accountId = $database->table('accounts')->where('code', '13')->value('id');
         }
 
         if ($accountId === null) {
-            throw new RuntimeException('The Store Rent account was not provisioned.');
+            return;
         }
 
         $account = $database->table('accounts')->where('id', $accountId)->first(['name_ur', 'name_en']);

@@ -127,7 +127,7 @@
     </section>
   @endif
 
-  @if (->isNotEmpty())
+  @if ($rows->isNotEmpty())
     <section class="card table-wrap">
       <table>
         <thead><tr>@foreach (array_keys((array) $rows->first()) as $column)<th>{{ str_replace('_', ' ', $column) }}</th>@endforeach</tr></thead>

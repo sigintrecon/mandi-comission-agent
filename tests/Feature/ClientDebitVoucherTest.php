@@ -149,8 +149,9 @@ class ClientDebitVoucherTest extends TestCase
             ->assertSee('value="2"', false)
             ->assertSee("amountInput.addEventListener('input', updateBalancePreview);", false)
             ->assertSee("['credit', 'agrai'].includes(form.dataset.voucherType)", false)
-            ->assertSee('currentBalance - amount', false)
-            ->assertSee('currentBalance + amount', false);
+            ->assertSee("currentBalanceNormalBalance === 'jama'", false)
+            ->assertSee("currentBalanceNormalBalance === 'banam'", false)
+            ->assertSee('currentBalance + (increasesNaturalBalance ? amount : -amount)', false);
 
         $this->withSession($session)
             ->get(route('client.portal.vouchers.debit', ['slug' => $client->slug]))
@@ -236,7 +237,9 @@ class ClientDebitVoucherTest extends TestCase
             ->assertSee('اگراہی- رقم')
             ->assertSee('وصولی Rs')
             ->assertSee('name="party_account_id"', false)
-            ->assertSee('کھاتہ پارٹی لیجر')
+            ->assertSee('کسٹمر بقایا لیجر')
+            ->assertSee('بقایا رقم')
+            ->assertDontSee('data-company-account-id', false)
             ->assertSee('id="marfat-code"', false)
             ->assertSee('hidden', false);
 
@@ -246,7 +249,7 @@ class ClientDebitVoucherTest extends TestCase
                 'voucher_date' => '2026-11-30',
                 'party_account_id' => 1,
                 'party_code' => '4000',
-                'amount' => 125000,
+                'amount' => 40000,
                 'narration' => 'وصولی اندراج',
             ])
             ->assertRedirect(route('client.portal.vouchers.agrai', ['slug' => $client->slug]));
@@ -259,12 +262,16 @@ class ClientDebitVoucherTest extends TestCase
             'inv_no' => '1',
             'voucher_type' => 'agrai',
             'account_id' => 1,
-            'amount' => 125000,
+            'amount' => 40000,
             'status' => 'posted',
         ], 'client_portal');
         $this->assertSame(2, (int) $database->table('doc_sequences')
             ->where('doc_type', 'voucher:agrai')->value('current_number'));
-        $this->assertSame(125000.0, (float) $database->table('ledger_entries')
+        $this->assertSame(40000.0, (float) $database->table('ledger_entries')
+            ->where('account_id', 2)->sum('debit'));
+        $this->assertSame(40000.0, (float) $database->table('ledger_entries')
+            ->where('account_id', 4)->sum('credit'));
+        $this->assertSame(0.0, (float) $database->table('ledger_entries')
             ->where('account_id', 1)->sum('credit'));
 
         $this->withSession($session)
@@ -274,9 +281,12 @@ class ClientDebitVoucherTest extends TestCase
                 'voucher_type' => 'agrai',
             ]))
             ->assertOk()
+            ->assertJsonPath('account.id', 1)
             ->assertJsonPath('total_debit', 125000)
-            ->assertJsonPath('total_credit', 125000)
-            ->assertJsonPath('balance', 0);
+            ->assertJsonPath('total_credit', 40000)
+            ->assertJsonPath('balance', 85000)
+            ->assertJsonPath('entries.0.credit', 40000)
+            ->assertJsonPath('entries.0.balance', 85000);
 
         $this->withSession($session)
             ->getJson(route('client.portal.vouchers.agrai.lookup', [
@@ -286,6 +296,43 @@ class ClientDebitVoucherTest extends TestCase
             ->assertOk()
             ->assertJsonPath('voucher.inv_no', '1')
             ->assertJsonPath('party.id', 1);
+
+        $this->withSession($session)
+            ->post(route('client.portal.vouchers.agrai.store', ['slug' => $client->slug]), [
+                'voucher_id' => $voucherId,
+                'inv_no' => '1',
+                'voucher_date' => '2026-11-30',
+                'party_account_id' => 1,
+                'party_code' => '4000',
+                'amount' => 100000,
+                'narration' => 'وصولی اپ ڈیٹ',
+            ])
+            ->assertRedirect(route('client.portal.vouchers.agrai', ['slug' => $client->slug]));
+        $this->withSession($session)
+            ->getJson(route('client.portal.vouchers.agrai.ledger', [
+                'slug' => $client->slug,
+                'account_id' => 1,
+            ]))
+            ->assertOk()
+            ->assertJsonPath('balance', 25000);
+
+        $this->withSession($session)
+            ->delete(route('client.portal.vouchers.agrai.destroy', [
+                'slug' => $client->slug,
+                'voucher' => $voucherId,
+            ]))
+            ->assertRedirect(route('client.portal.vouchers.agrai', ['slug' => $client->slug]));
+        $this->withSession($session)
+            ->getJson(route('client.portal.vouchers.agrai.ledger', [
+                'slug' => $client->slug,
+                'account_id' => 1,
+            ]))
+            ->assertOk()
+            ->assertJsonPath('balance', 125000);
+        $this->assertDatabaseHas('vouchers', [
+            'id' => $voucherId,
+            'status' => 'reversed',
+        ], 'client_portal');
 
         $this->withSession($session)
             ->post(route('client.portal.vouchers.agrai.store', ['slug' => $client->slug]), [
@@ -730,16 +777,17 @@ class ClientDebitVoucherTest extends TestCase
             ->assertJsonPath('entries', []);
     }
 
-    public function test_deleted_voucher_numbers_are_not_reused(): void
+    public function test_deleted_voucher_numbers_can_be_reused(): void
     {
         $client = $this->createTenant();
         $database = DB::connection('client_portal');
         $database->table('doc_sequences')
             ->where('doc_type', 'voucher:debit')
-            ->update(['current_number' => 3]);
+            ->update(['current_number' => 6]);
         $session = $this->portalSession($client);
+        $reusableVoucherId = null;
 
-        foreach (range(1, 3) as $number) {
+        foreach (range(1, 5) as $number) {
             $voucherId = $database->table('vouchers')->insertGetId([
                 'inv_no' => (string) $number,
                 'voucher_type' => 'debit',
@@ -748,6 +796,10 @@ class ClientDebitVoucherTest extends TestCase
                 'amount' => 2000,
                 'status' => 'posted',
             ]);
+            if ($number === 3) {
+                $reusableVoucherId = $voucherId;
+            }
+
             $transactionId = $database->table('ledger_txns')->insertGetId([
                 'idempotency_key' => 'voucher-'.$number,
                 'source_type' => 'voucher',
@@ -791,7 +843,131 @@ class ClientDebitVoucherTest extends TestCase
         $this->withSession($session)
             ->get(route('client.portal.vouchers.debit', ['slug' => $client->slug]))
             ->assertOk()
-            ->assertSee('value="4"', false);
+            ->assertSee('value="6"', false);
+
+        $this->withSession($session)
+            ->getJson(route('client.portal.vouchers.debit.lookup', [
+                'slug' => $client->slug,
+                'inv_no' => '3',
+            ]))
+            ->assertOk()
+            ->assertJsonPath('reusable', true);
+
+        $this->withSession($session)
+            ->post(route('client.portal.vouchers.debit.store', ['slug' => $client->slug]), [
+                'inv_no' => '3',
+                'voucher_date' => now()->toDateString(),
+                'party_account_id' => 1,
+                'party_code' => '4000',
+                'amount' => 75,
+                'narration' => 'دوبارہ استعمال شدہ واؤچر',
+            ])
+            ->assertRedirect(route('client.portal.vouchers.debit', ['slug' => $client->slug]));
+
+        $this->assertDatabaseHas('vouchers', [
+            'id' => $reusableVoucherId,
+            'inv_no' => '3',
+            'status' => 'posted',
+            'amount' => 75,
+            'narration' => 'دوبارہ استعمال شدہ واؤچر',
+        ], 'client_portal');
+        $this->assertSame(1, $database->table('ledger_txns')
+            ->where('source_type', 'voucher')
+            ->where('source_id', $reusableVoucherId)
+            ->count());
+        $this->assertSame(1, $database->table('ledger_txns')
+            ->where('source_type', 'voucher_reversed')
+            ->where('source_id', $reusableVoucherId)
+            ->count());
+
+        $this->withSession($session)
+            ->getJson(route('client.portal.vouchers.debit.ledger', [
+                'slug' => $client->slug,
+                'account_id' => 1,
+            ]))
+            ->assertOk()
+            ->assertJsonPath('total_debit', 75)
+            ->assertJsonPath('total_credit', 0)
+            ->assertJsonPath('balance', 75)
+            ->assertJsonCount(1, 'entries')
+            ->assertJsonPath('entries.0.inv_no', '3');
+    }
+
+    public function test_deleted_credit_voucher_number_can_be_reused(): void
+    {
+        $client = $this->createTenant();
+        $session = $this->portalSession($client);
+        $database = DB::connection('client_portal');
+
+        $this->withSession($session)
+            ->post(route('client.portal.vouchers.credit.store', ['slug' => $client->slug]), [
+                'inv_no' => '1',
+                'voucher_date' => now()->toDateString(),
+                'party_account_id' => 1,
+                'party_code' => '4000',
+                'amount' => 45,
+                'narration' => 'پہلی جمع انٹری',
+            ])
+            ->assertRedirect(route('client.portal.vouchers.credit', ['slug' => $client->slug]));
+
+        $voucherId = (int) $database->table('vouchers')
+            ->where('voucher_type', 'credit')
+            ->where('inv_no', '1')
+            ->value('id');
+
+        $this->withSession($session)
+            ->delete(route('client.portal.vouchers.credit.destroy', [
+                'slug' => $client->slug,
+                'voucher' => $voucherId,
+            ]))
+            ->assertRedirect(route('client.portal.vouchers.credit', ['slug' => $client->slug]));
+
+        $this->withSession($session)
+            ->getJson(route('client.portal.vouchers.credit.lookup', [
+                'slug' => $client->slug,
+                'inv_no' => '1',
+            ]))
+            ->assertOk()
+            ->assertJsonPath('reusable', true);
+
+        $this->withSession($session)
+            ->post(route('client.portal.vouchers.credit.store', ['slug' => $client->slug]), [
+                'inv_no' => '1',
+                'voucher_date' => now()->toDateString(),
+                'party_account_id' => 1,
+                'party_code' => '4000',
+                'amount' => 70,
+                'narration' => 'دوبارہ جمع انٹری',
+            ])
+            ->assertRedirect(route('client.portal.vouchers.credit', ['slug' => $client->slug]));
+
+        $this->assertDatabaseHas('vouchers', [
+            'id' => $voucherId,
+            'inv_no' => '1',
+            'status' => 'posted',
+            'amount' => 70,
+            'narration' => 'دوبارہ جمع انٹری',
+        ], 'client_portal');
+        $this->assertSame(1, $database->table('ledger_txns')
+            ->where('source_type', 'voucher')
+            ->where('source_id', $voucherId)
+            ->count());
+        $this->assertSame(1, $database->table('ledger_txns')
+            ->where('source_type', 'voucher_reversed')
+            ->where('source_id', $voucherId)
+            ->count());
+        $newTransactionId = (int) $database->table('ledger_txns')
+            ->where('source_type', 'voucher')
+            ->where('source_id', $voucherId)
+            ->value('id');
+        $this->assertSame(70.0, (float) $database->table('ledger_entries')
+            ->where('ledger_txn_id', $newTransactionId)
+            ->where('account_id', 1)
+            ->value('credit'));
+        $this->assertSame(70.0, (float) $database->table('ledger_entries')
+            ->where('ledger_txn_id', $newTransactionId)
+            ->where('account_id', 2)
+            ->value('debit'));
     }
 
     public function test_journal_voucher_posts_edits_looks_up_and_reverses_balanced_account_entries(): void
@@ -799,6 +975,7 @@ class ClientDebitVoucherTest extends TestCase
         $client = $this->createTenant();
         $session = $this->portalSession($client);
         $database = DB::connection('client_portal');
+        $database->table('accounts')->whereIn('id', [1, 3])->update(['account_type_id' => 4]);
 
         $this->withSession($session)
             ->get(route('client.portal.vouchers.jv', ['slug' => $client->slug]))
@@ -818,17 +995,21 @@ class ClientDebitVoucherTest extends TestCase
                 'voucher_date' => '2026-11-29',
                 'debit_account_id' => 1,
                 'credit_account_id' => 3,
-                'amount' => 250,
+                'amount' => 22780,
                 'narration' => 'اکاؤنٹس کے درمیان منتقلی',
             ])
             ->assertRedirect(route('client.portal.vouchers.jv', ['slug' => $client->slug]));
 
         $voucher = $database->table('vouchers')->where('voucher_type', 'jv')->first();
+        $originalTransactionId = (int) $database->table('ledger_txns')
+            ->where('source_type', 'voucher')
+            ->where('source_id', $voucher->id)
+            ->value('id');
         $this->assertSame('1', $voucher->inv_no);
         $this->assertSame(2, (int) $database->table('doc_sequences')->where('doc_type', 'voucher:jv')->value('current_number'));
         $this->assertSame([
-            ['account_id' => 1, 'debit' => 250.0, 'credit' => 0.0],
-            ['account_id' => 3, 'debit' => 0.0, 'credit' => 250.0],
+            ['account_id' => 1, 'debit' => 22780.0, 'credit' => 0.0],
+            ['account_id' => 3, 'debit' => 0.0, 'credit' => 22780.0],
         ], $database->table('voucher_lines')
             ->where('voucher_id', $voucher->id)
             ->orderBy('id')
@@ -839,6 +1020,38 @@ class ClientDebitVoucherTest extends TestCase
                 'credit' => (float) $line->credit,
             ])
             ->all());
+        $this->assertSame(2, $database->table('ledger_entries')
+            ->whereIn('ledger_txn_id', $database->table('ledger_txns')
+                ->where('source_type', 'voucher')
+                ->where('source_id', $voucher->id)
+                ->select('id'))
+            ->count());
+        $this->assertSame(1, $database->table('ledger_entries')
+            ->whereIn('ledger_txn_id', $database->table('ledger_txns')
+                ->where('source_type', 'voucher')
+                ->where('source_id', $voucher->id)
+                ->select('id'))
+            ->distinct('ledger_txn_id')
+            ->count('ledger_txn_id'));
+        $this->assertSame(22780.0, (float) $database->table('ledger_entries')
+            ->where('account_id', 1)->sum('debit'));
+        $this->assertSame(22780.0, (float) $database->table('ledger_entries')
+            ->where('account_id', 3)->sum('credit'));
+
+        $this->withSession($session)
+            ->getJson(route('client.portal.vouchers.jv.ledger', [
+                'slug' => $client->slug,
+                'account_id' => 1,
+            ]))
+            ->assertOk()
+            ->assertJsonPath('balance', -22780);
+        $this->withSession($session)
+            ->getJson(route('client.portal.vouchers.jv.ledger', [
+                'slug' => $client->slug,
+                'account_id' => 3,
+            ]))
+            ->assertOk()
+            ->assertJsonPath('balance', 22780);
 
         $this->withSession($session)
             ->getJson(route('client.portal.vouchers.jv.lookup', [
@@ -848,7 +1061,7 @@ class ClientDebitVoucherTest extends TestCase
             ->assertOk()
             ->assertJsonPath('debit.id', 1)
             ->assertJsonPath('credit.id', 3)
-            ->assertJsonPath('voucher.amount', 250);
+            ->assertJsonPath('voucher.amount', 22780);
 
         $this->withSession($session)
             ->post(route('client.portal.vouchers.jv.store', ['slug' => $client->slug]), [
@@ -862,6 +1075,45 @@ class ClientDebitVoucherTest extends TestCase
             ])
             ->assertRedirect(route('client.portal.vouchers.jv', ['slug' => $client->slug]));
 
+        $this->assertDatabaseHas('ledger_txns', [
+            'id' => $originalTransactionId,
+            'source_type' => 'voucher_reversed',
+        ], 'client_portal');
+        $reversalTransactionId = (int) $database->table('ledger_txns')
+            ->where('source_type', 'voucher_reversal')
+            ->where('source_id', $voucher->id)
+            ->value('id');
+        $this->assertSame([
+            ['account_id' => 1, 'debit' => 0.0, 'credit' => 22780.0],
+            ['account_id' => 3, 'debit' => 22780.0, 'credit' => 0.0],
+        ], $database->table('ledger_entries')
+            ->where('ledger_txn_id', $reversalTransactionId)
+            ->orderBy('id')
+            ->get(['account_id', 'debit', 'credit'])
+            ->map(fn (object $entry): array => [
+                'account_id' => (int) $entry->account_id,
+                'debit' => (float) $entry->debit,
+                'credit' => (float) $entry->credit,
+            ])
+            ->all());
+        $editedTransactionId = (int) $database->table('ledger_txns')
+            ->where('source_type', 'voucher')
+            ->where('source_id', $voucher->id)
+            ->value('id');
+        $this->assertSame([
+            ['account_id' => 3, 'debit' => 300.0, 'credit' => 0.0],
+            ['account_id' => 1, 'debit' => 0.0, 'credit' => 300.0],
+        ], $database->table('ledger_entries')
+            ->where('ledger_txn_id', $editedTransactionId)
+            ->orderBy('id')
+            ->get(['account_id', 'debit', 'credit'])
+            ->map(fn (object $entry): array => [
+                'account_id' => (int) $entry->account_id,
+                'debit' => (float) $entry->debit,
+                'credit' => (float) $entry->credit,
+            ])
+            ->all());
+
         $this->withSession($session)
             ->getJson(route('client.portal.vouchers.jv.ledger', [
                 'slug' => $client->slug,
@@ -870,10 +1122,19 @@ class ClientDebitVoucherTest extends TestCase
             ->assertOk()
             ->assertJsonPath('total_debit', 300)
             ->assertJsonPath('total_credit', 0)
-            ->assertJsonPath('balance', 300)
+            ->assertJsonPath('balance', -300)
             ->assertJsonCount(1, 'entries')
             ->assertJsonPath('entries.0.debit', 300)
             ->assertJsonPath('entries.0.credit', 0);
+        $this->withSession($session)
+            ->getJson(route('client.portal.vouchers.jv.ledger', [
+                'slug' => $client->slug,
+                'account_id' => 1,
+            ]))
+            ->assertOk()
+            ->assertJsonPath('total_debit', 0)
+            ->assertJsonPath('total_credit', 300)
+            ->assertJsonPath('balance', 300);
 
         $this->withSession($session)
             ->delete(route('client.portal.vouchers.jv.destroy', [
@@ -881,6 +1142,15 @@ class ClientDebitVoucherTest extends TestCase
                 'voucher' => $voucher->id,
             ]))
             ->assertRedirect(route('client.portal.vouchers.jv', ['slug' => $client->slug]));
+
+        $this->assertDatabaseHas('ledger_txns', [
+            'id' => $editedTransactionId,
+            'source_type' => 'voucher_reversed',
+        ], 'client_portal');
+        $this->assertSame(2, $database->table('ledger_txns')
+            ->where('source_type', 'voucher_reversal')
+            ->where('source_id', $voucher->id)
+            ->count());
 
         $this->withSession($session)
             ->getJson(route('client.portal.vouchers.jv.ledger', [
@@ -892,6 +1162,58 @@ class ClientDebitVoucherTest extends TestCase
             ->assertJsonPath('total_credit', 0)
             ->assertJsonPath('balance', 0)
             ->assertJsonPath('entries', []);
+        $this->withSession($session)
+            ->getJson(route('client.portal.vouchers.jv.ledger', [
+                'slug' => $client->slug,
+                'account_id' => 1,
+            ]))
+            ->assertOk()
+            ->assertJsonPath('balance', 0)
+            ->assertJsonPath('entries', []);
+
+        $this->withSession($session)
+            ->getJson(route('client.portal.vouchers.jv.lookup', [
+                'slug' => $client->slug,
+                'inv_no' => '1',
+            ]))
+            ->assertOk()
+            ->assertJsonPath('reusable', true);
+
+        $this->withSession($session)
+            ->post(route('client.portal.vouchers.jv.store', ['slug' => $client->slug]), [
+                'inv_no' => '1',
+                'voucher_date' => '2026-12-01',
+                'debit_account_id' => 1,
+                'credit_account_id' => 3,
+                'amount' => 125,
+                'narration' => 'دوبارہ استعمال شدہ JV',
+            ])
+            ->assertRedirect(route('client.portal.vouchers.jv', ['slug' => $client->slug]));
+
+        $this->assertDatabaseHas('vouchers', [
+            'id' => $voucher->id,
+            'inv_no' => '1',
+            'status' => 'posted',
+            'amount' => 125,
+            'narration' => 'دوبارہ استعمال شدہ JV',
+        ], 'client_portal');
+        $this->assertSame(2, $database->table('voucher_lines')
+            ->where('voucher_id', $voucher->id)
+            ->count());
+        $this->assertSame(1, $database->table('ledger_txns')
+            ->where('source_type', 'voucher')
+            ->where('source_id', $voucher->id)
+            ->count());
+
+        $this->withSession($session)
+            ->getJson(route('client.portal.vouchers.jv.ledger', [
+                'slug' => $client->slug,
+                'account_id' => 1,
+            ]))
+            ->assertOk()
+            ->assertJsonPath('total_debit', 125)
+            ->assertJsonPath('balance', -125)
+            ->assertJsonCount(1, 'entries');
     }
 
     private function createTenant(bool $includeVoucherMarfatAccount = true, bool $includeAccountMarfat = true): Client
@@ -924,6 +1246,7 @@ class ClientDebitVoucherTest extends TestCase
         Schema::connection('client_portal')->create('account_types', function ($table): void {
             $table->id();
             $table->string('name_en');
+            $table->string('normal_balance');
         });
         Schema::connection('client_portal')->create('account_roles', function ($table): void {
             $table->id();
@@ -984,15 +1307,18 @@ class ClientDebitVoucherTest extends TestCase
             ['id' => 1, 'code' => '4000', 'account_type_id' => 2, 'name_ur' => 'کسٹمر کھاتہ', 'name_en' => 'Customer'],
             ['id' => 2, 'code' => '4002', 'account_type_id' => 1, 'name_ur' => 'نقدی کھاتہ', 'name_en' => 'Cash'],
             ['id' => 3, 'code' => '4001', 'account_type_id' => 3, 'name_ur' => 'مارکیٹ فیس', 'name_en' => 'Market fees'],
+            ['id' => 4, 'code' => '12', 'account_type_id' => 5, 'name_ur' => 'کمپنی کھاتہ', 'name_en' => 'Company Account'],
         ]);
         DB::connection('client_portal')->table('account_types')->insert([
-            ['id' => 1, 'name_en' => 'Cash'],
-            ['id' => 2, 'name_en' => 'Customer'],
-            ['id' => 3, 'name_en' => 'Expense'],
+            ['id' => 1, 'name_en' => 'Cash', 'normal_balance' => 'banam'],
+            ['id' => 2, 'name_en' => 'Customer', 'normal_balance' => 'banam'],
+            ['id' => 3, 'name_en' => 'Expense', 'normal_balance' => 'banam'],
+            ['id' => 4, 'name_en' => 'Party', 'normal_balance' => 'jama'],
+            ['id' => 5, 'name_en' => 'Income', 'normal_balance' => 'jama'],
         ]);
         DB::connection('client_portal')->table('account_roles')->insert([
-            'role_key' => 'cash',
-            'account_id' => 2,
+            ['role_key' => 'cash', 'account_id' => 2],
+            ['role_key' => 'commission', 'account_id' => 4],
         ]);
         DB::connection('client_portal')->table('doc_sequences')->insert([
             [

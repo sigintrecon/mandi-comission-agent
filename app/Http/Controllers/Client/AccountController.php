@@ -61,6 +61,7 @@ class AccountController extends Controller
         $accountsQuery = $db->table('accounts as a')
             ->join('account_types as t', 't.id', '=', 'a.account_type_id')
             ->leftJoin('recovery_groups as r', 'r.id', '=', 'a.recovery_group_id')
+            ->where('a.is_active', true)
             ->orderByDesc('a.id')
             ->limit(200)
             ->select([
@@ -85,6 +86,7 @@ class AccountController extends Controller
         }
         $accounts = $accountsQuery->get();
         $marfatAccounts = $db->table('accounts')
+            ->where('is_active', true)
             ->orderBy('code')
             ->get(['id', 'code', 'name_ur']);
 
