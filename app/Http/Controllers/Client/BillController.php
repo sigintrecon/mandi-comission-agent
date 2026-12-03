@@ -320,11 +320,36 @@ class BillController extends Controller
         $firmAddress = $settings->get('address') ?: $client->address;
         $firmPhones = collect([
             $settings->get('phone') ?: $client->phone,
-            $settings->get('phone_2'),
-            $settings->get('phone_3'),
         ])->filter(fn ($phone) => filled($phone))->unique()->values();
+        $firmContacts = $this->firmContacts($db, 'bills');
 
-        return view('portal.bills.print', compact('bills', 'client', 'firmName', 'firmAddress', 'firmPhones'));
+        return view('portal.bills.print', compact('bills', 'client', 'firmName', 'firmAddress', 'firmPhones', 'firmContacts'));
+    }
+
+    private function firmContacts(Connection $database, string $visibility): Collection
+    {
+        $settings = $database->table('settings')->pluck('value', 'key');
+        $profile = json_decode((string) $settings->get('settings_profile'), true) ?: [];
+        $contacts = $profile['contacts'] ?? null;
+
+        if (! array_key_exists('contacts', $profile)) {
+            $contacts = collect(['phone_2', 'phone_3'])
+                ->map(fn (string $key): ?array => filled($settings->get($key)) ? [
+                    'name' => '',
+                    'phone' => $settings->get($key),
+                    'show_on_bills' => true,
+                    'show_on_reports' => false,
+                ] : null)
+                ->filter()
+                ->values()
+                ->all();
+        }
+
+        return collect($contacts)
+            ->filter(fn ($contact): bool => is_array($contact)
+                && in_array($contact['show_on_'.$visibility] ?? false, [true, 1, '1'], true)
+                && filled($contact['phone'] ?? null))
+            ->values();
     }
 
     private function billReport(Request $request, bool $saleOnly): View
@@ -435,9 +460,10 @@ class BillController extends Controller
             ->get(['accounts.id', 'accounts.name_ur', 'accounts.code']);
         $items = $db->table('items')->orderBy('name_ur')->get(['id', 'name_ur', 'code']);
         $reportType = $saleOnly ? 'sale' : 'bills';
+        $firmReportContacts = $this->firmContacts($db, 'reports');
 
         return view('portal.bills.report', compact(
-            'client', 'bills', 'customers', 'items', 'filters', 'reportType'
+            'client', 'bills', 'customers', 'items', 'filters', 'reportType', 'firmReportContacts'
         ));
     }
 
@@ -483,9 +509,10 @@ class BillController extends Controller
             ->get(['accounts.id', 'accounts.name_ur', 'accounts.code']);
         $items = $db->table('items')->orderBy('name_ur')->get(['id', 'name_ur', 'code']);
         $reportType = 'customers';
+        $firmReportContacts = $this->firmContacts($db, 'reports');
 
         return view('portal.bills.report', compact(
-            'client', 'lines', 'customers', 'items', 'filters', 'reportType'
+            'client', 'lines', 'customers', 'items', 'filters', 'reportType', 'firmReportContacts'
         ));
     }
 

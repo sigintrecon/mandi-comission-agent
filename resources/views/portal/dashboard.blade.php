@@ -1,379 +1,678 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ur" dir="rtl">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>{{ $client->name }} &mdash; ڈیش بورڈ</title>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;700&display=swap" rel="stylesheet">
-<meta name="csrf-token" content="{{ csrf_token() }}">
-<style>
-*{margin:0;padding:0;box-sizing:border-box}
-:root{--sw:68px;--sh:72px;--blue:#1565c0;--dark:#0d47a1;--bg:hsl(199,73%,45%)}
-body{font-family:'Noto Nastaliq Urdu','Jameel Noori Nastaleeq',serif;background:var(--bg);min-height:100vh;display:flex;overflow:hidden}
-
-/* ── SIDEBARS ── */
-#ls,#rs{position:fixed;top:0;bottom:0;width:var(--sw);background:linear-gradient(180deg,#0d47a1,#1565c0);display:flex;flex-direction:column;z-index:100}
-#ls{left:0;box-shadow:2px 0 8px rgba(0,0,0,.3)}
-#rs{right:0;box-shadow:-2px 0 8px rgba(0,0,0,.3)}
-.s-top{height:60px;display:flex;align-items:center;justify-content:center;background:#0a3880;border-bottom:1px solid rgba(255,255,255,.15);flex-shrink:0}
-.s-top img{width:36px;height:36px;object-fit:contain;border-radius:4px}
-.s-nav{flex:1;overflow-y:auto;overflow-x:hidden}
-.s-nav::-webkit-scrollbar{width:0}
-.si{display:flex;flex-direction:column;align-items:center;justify-content:center;width:var(--sw);min-height:var(--sh);color:#fff;text-decoration:none;border-bottom:1px solid rgba(255,255,255,.08);transition:background .15s;padding:6px 4px;cursor:pointer;background:none;border-left:none;border-right:none;border-top:none}
-.si:hover,.si:focus{background:rgba(255,255,255,.12);outline:none}
-.si svg{margin-bottom:3px;flex-shrink:0}
-.si span{font-size:11px;direction:rtl;line-height:1.3;text-align:center}
-.s-bot{border-top:1px solid rgba(255,255,255,.15)}
-
-/* ── MAIN ── */
-#main{margin-left:var(--sw);margin-right:var(--sw);flex:1;display:flex;flex-direction:column;min-height:100vh;overflow-y:auto}
-#main::-webkit-scrollbar{width:6px}
-#main::-webkit-scrollbar-thumb{background:rgba(255,255,255,.3);border-radius:3px}
-
-/* title bar */
-.tbar{background:linear-gradient(90deg,#1565c0,#0d47a1);padding:7px 14px;display:flex;align-items:center;gap:10px;direction:rtl;border-bottom:2px solid rgba(255,255,255,.12);flex-shrink:0}
-.tbar h3{color:#fff;font-size:14px;font-family:inherit}
-.tbar .lbtn{margin-right:auto;background:rgba(239,68,68,.2);border:1px solid rgba(239,68,68,.4);color:#fca5a5;padding:3px 12px;border-radius:6px;font-size:12px;cursor:pointer;text-decoration:none;display:flex;align-items:center;gap:5px;transition:background .15s;direction:ltr}
-.tbar .lbtn:hover{background:rgba(239,68,68,.35)}
-
-/* top icon buttons */
-.trow{background:var(--bg);padding:10px 10px 0;direction:rtl}
-.trow ul{list-style:none;display:flex;flex-wrap:wrap;gap:7px;justify-content:center}
-.trow li{position:relative}
-.ibox{width:110px;height:110px;background:#fff;border:1px solid #ccc;border-radius:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;text-decoration:none;padding:8px;transition:box-shadow .15s}
-.ibox:hover{box-shadow:0 4px 12px rgba(0,0,0,.2);background:#f0f8ff}
-.ibox svg{width:48px;height:48px;margin-bottom:4px}
-.ibox .lbl{font-size:16px;font-weight:bold;color:#00008b;font-family:inherit;line-height:1.2;text-align:center}
-.badge{position:absolute;top:4px;right:4px;background:#ff6600;color:#fff;border-radius:50%;width:20px;height:20px;font-size:11px;display:flex;align-items:center;justify-content:center;font-family:sans-serif;font-weight:bold;z-index:1}
-.ddm{display:none;position:absolute;top:114px;right:0;background:#1565c0;border:1px solid rgba(255,255,255,.3);border-radius:4px;min-width:155px;z-index:200;box-shadow:0 4px 12px rgba(0,0,0,.3)}
-.trow li:hover .ddm{display:block}
-.ddm a{display:block;padding:8px 13px;color:#fff;font-size:15px;font-family:inherit;text-decoration:none;border-bottom:1px solid rgba(255,255,255,.1);transition:background .1s;direction:rtl;white-space:nowrap}
-.ddm a:hover{background:rgba(255,255,255,.15)}
-.ddm a:last-child{border-bottom:none}
-
-/* quick boxes */
-.qrow{background:var(--bg);padding:7px 10px;direction:rtl}
-.qrow ul{list-style:none;display:flex;flex-wrap:wrap;gap:5px;justify-content:center}
-.qbox{width:110px;height:85px;background:#fff;border:1px solid #ccc;border-radius:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-decoration:none;color:#00008b;padding:5px;transition:box-shadow .15s}
-.qbox:hover{box-shadow:0 3px 10px rgba(0,0,0,.2);background:#f0f8ff}
-.qbox svg{margin-bottom:3px}
-.qbox span{font-size:13px;font-weight:bold;font-family:inherit;text-align:center;line-height:1.3}
-
-/* hero */
-.hero{flex:1;min-height:220px;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;text-align:center;direction:rtl;overflow:hidden}
-.hero-bg{position:absolute;inset:0;background:url('https://images.unsplash.com/photo-1540420773420-3366772f4999?w=1800&q=70') bottom center/cover no-repeat}
-.hero-bg::after{content:'';position:absolute;inset:0;background:linear-gradient(to bottom,rgba(33,150,243,.5) 0%,rgba(33,150,243,.1) 55%,transparent 100%)}
-.hero-ct{position:relative;z-index:1}
-.hero-ct h1{font-size:clamp(26px,3.5vw,56px);font-weight:900;color:#000080;text-shadow:1px 1px 0 #fff,-1px -1px 0 #fff,0 0 10px rgba(255,255,255,.6);line-height:1.4;margin-bottom:8px}
-.hero-ct .sub{font-size:clamp(13px,1.8vw,20px);color:#00008b;text-shadow:0 0 8px #fff;line-height:2}
-
-/* daily book widget */
-.dbw{background:var(--bg);padding:8px 10px 10px}
-.wcard{background:rgba(255,255,255,.92);border-radius:6px;overflow:hidden;max-width:480px}
-.wh{background:#1565c0;padding:6px 12px;display:flex;align-items:center;gap:8px;direction:rtl}
-.wh h6{color:#fff;font-size:14px;font-family:inherit}
-.wb{padding:10px}
-.dr{display:flex;gap:7px;margin-bottom:7px;direction:ltr}
-.dr input{padding:4px 7px;border:1px solid #bbb;border-radius:4px;font-size:12px;flex:1}
-.dr button{background:#1565c0;color:#fff;border:none;padding:4px 10px;border-radius:4px;cursor:pointer;font-size:11px;white-space:nowrap}
-.dbt{width:100%;border-collapse:collapse;direction:rtl;font-family:inherit}
-.dbt th,.dbt td{padding:4px 7px;font-size:13px;border-bottom:1px solid #ddd}
-.dbt th{background:#e3f2fd;color:#0d47a1;font-weight:bold}
-.dbt .tot{font-weight:bold;background:#dbeafe}
-
-/* clock */
-#clkw{position:fixed;bottom:16px;right:calc(var(--sw) + 10px);z-index:50}
-.clk{width:88px;height:88px;border-radius:50%;background:radial-gradient(circle,#1a1a2e 60%,#0a0a1a 100%);border:3px solid #444;position:relative;box-shadow:0 4px 16px rgba(0,0,0,.7),inset 0 0 10px rgba(255,255,255,.04)}
-.clk::before{content:'';position:absolute;top:50%;left:50%;width:7px;height:7px;background:#fff;border-radius:50%;transform:translate(-50%,-50%);z-index:10;box-shadow:0 0 4px rgba(255,255,255,.8)}
-.ck-tk{position:absolute;top:50%;left:50%;width:1.5px;height:7px;background:rgba(255,255,255,.4);transform-origin:50% -33px;margin-left:-.75px}
-.ck-tk.major{width:2.5px;height:10px;background:rgba(255,255,255,.7);transform-origin:50% -30px}
-.hnd{position:absolute;bottom:50%;left:50%;transform-origin:50% 100%;border-radius:2px}
-.h-hr{width:3.5px;height:22px;background:#fff;margin-left:-1.75px;box-shadow:0 0 3px rgba(255,255,255,.5)}
-.h-mn{width:2px;height:30px;background:#ccc;margin-left:-1px;box-shadow:0 0 2px rgba(255,255,255,.4)}
-.h-sc{width:1px;height:34px;background:#f44;margin-left:-.5px;box-shadow:0 0 3px rgba(255,0,0,.6)}
-.cn{position:absolute;color:rgba(255,255,255,.8);font-size:8px;font-family:sans-serif;font-weight:bold;line-height:1;transform:translate(-50%,-50%)}
-
-/* AI float */
-#aif{position:fixed;bottom:20px;left:calc(var(--sw)+12px);z-index:200;display:none}
-.afb{width:50px;height:50px;border-radius:50%;background:linear-gradient(135deg,#6366f1,#8b5cf6);border:none;cursor:pointer;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 16px rgba(99,102,241,.55);transition:transform .2s,box-shadow .2s;position:relative;z-index:1}
-.afb:hover{transform:scale(1.1);box-shadow:0 6px 24px rgba(99,102,241,.75)}
-.apu{position:absolute;inset:-5px;border-radius:50%;border:2px solid rgba(99,102,241,.45);animation:pr 2s ease-out infinite;pointer-events:none}
-@keyframes pr{0%{transform:scale(1);opacity:.8}100%{transform:scale(1.6);opacity:0}}
-
-/* AI panel */
-#aip{position:fixed;bottom:84px;left:calc(var(--sw)+12px);width:310px;background:#1e1b4b;border-radius:12px;border:1px solid rgba(99,102,241,.3);box-shadow:0 8px 32px rgba(0,0,0,.55);z-index:300;display:none;flex-direction:column;overflow:hidden}
-#aip.open{display:flex}
-.aph{background:linear-gradient(135deg,#6366f1,#8b5cf6);padding:9px 13px;display:flex;align-items:center;justify-content:space-between;direction:ltr}
-.aph .title{color:#fff;font-weight:bold;font-family:sans-serif;font-size:12px;display:flex;align-items:center;gap:6px}
-.aph button{background:none;border:none;color:#fff;cursor:pointer;font-size:17px;line-height:1}
-.ams{flex:1;max-height:250px;overflow-y:auto;padding:9px;display:flex;flex-direction:column;gap:7px}
-.ams::-webkit-scrollbar{width:3px}
-.ams::-webkit-scrollbar-thumb{background:rgba(255,255,255,.2);border-radius:2px}
-.am{padding:7px 9px;border-radius:8px;font-size:12px;font-family:sans-serif;line-height:1.5;max-width:88%}
-.am.bot{background:rgba(99,102,241,.22);color:#c7d2fe;align-self:flex-start}
-.am.usr{background:rgba(99,102,241,.55);color:#fff;align-self:flex-end}
-.ald{padding:4px 10px;display:none}
-.ad{display:inline-block;width:5px;height:5px;border-radius:50%;background:#818cf8;margin:0 2px;animation:db 1.4s infinite}
-.ad:nth-child(2){animation-delay:.2s}.ad:nth-child(3){animation-delay:.4s}
-@keyframes db{0%,80%,100%{transform:scale(0)}40%{transform:scale(1)}}
-.air{display:flex;gap:6px;padding:9px;border-top:1px solid rgba(255,255,255,.1);direction:ltr}
-.air input{flex:1;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.15);border-radius:6px;padding:5px 9px;color:#fff;font-size:12px;outline:none}
-.air input::placeholder{color:rgba(255,255,255,.35)}
-.air button{background:#6366f1;border:none;border-radius:6px;padding:5px 9px;color:#fff;cursor:pointer;display:flex;align-items:center}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#064b29">
+  <title>{{ $client->name }} — ڈیش بورڈ</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Nastaliq+Urdu:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    *{box-sizing:border-box}
+    :root{
+      color-scheme:dark;
+      --green-950:#061b10;
+      --green-900:#092417;
+      --green-850:#0b2b1a;
+      --green-800:#064b29;
+      --green-700:#08713a;
+      --green-600:#168b41;
+      --lime:#83d53b;
+      --lime-soft:#b5ed78;
+      --text:#f5fff3;
+      --muted:#bad3bd;
+    }
+    html,body{min-width:320px;min-height:100%;margin:0}
+    body{
+      color:var(--text);
+      background:linear-gradient(180deg,#0b2517 0%,#07190f 100%);
+      font-family:'Noto Nastaliq Urdu','Jameel Noori Nastaleeq',serif;
+      overflow-x:hidden;
+    }
+    button,a{font:inherit}
+    a{color:inherit}
+    button{cursor:pointer}
+    .app-shell{min-height:100vh;display:flex;flex-direction:column;padding-bottom:76px}
+    .topbar{
+      min-height:62px;
+      display:flex;
+      align-items:center;
+      gap:22px;
+      padding:7px 2.4%;
+      direction:ltr;
+      color:#fff;
+      background:linear-gradient(100deg,#003d21,#07562d 58%,#003d21);
+      border-bottom:2px solid rgba(176,231,123,.22);
+      box-shadow:0 3px 14px rgba(0,0,0,.2);
+      position:relative;
+      z-index:5;
+    }
+    .brand-lockup{order:4;display:flex;align-items:center;gap:10px;white-space:nowrap}
+    .brand-mark{
+      width:38px;
+      height:38px;
+      flex:0 0 38px;
+      display:grid;
+      place-items:center;
+      overflow:hidden;
+      border:1px solid rgba(255,255,255,.16);
+      border-radius:50%;
+      background:#000;
+    }
+    .brand-mark{display:block;flex:0 0 38px}
+    .brand-mark img{width:100%;height:100%;object-fit:cover}
+    .contact-copy{display:flex;flex-direction:column;align-items:flex-start;gap:2px;direction:rtl}
+    .contact-prompt{color:#f3fff0;font-size:12px;line-height:1.8}
+    .contact-link{display:flex;align-items:center;gap:5px;color:#c9f49e;font:600 11px/1.3 Inter,sans-serif;text-decoration:none;direction:ltr}
+    .contact-link:hover,.contact-link:focus-visible{color:#fff;text-decoration:underline}
+    .dashboard-date-time{order:2;display:flex;align-items:center;gap:12px;padding:9px 16px;border:1px solid rgba(198,240,151,.65);border-radius:12px;background:linear-gradient(145deg,#f3ffdf,#d9f5b5);color:#153b22;box-shadow:0 3px 12px rgba(0,0,0,.2);direction:ltr;font-family:Inter,sans-serif}
+    .dashboard-date-time-icon{width:23px;height:23px;flex:0 0 23px;color:#28723a}
+    .dashboard-date-time-icon svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+    .dashboard-date-time-copy{display:grid;gap:4px;white-space:nowrap}
+    .dashboard-date-time-date{color:#31573a;font:700 14px/1.2 Inter,sans-serif;letter-spacing:.02em}
+    .dashboard-date-time-time{color:#103b20;font:800 21px/1.1 Inter,sans-serif;font-variant-numeric:tabular-nums}
+    .top-crumb{
+      order:3;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      gap:10px;
+      min-width:0;
+      margin-inline:auto;
+      direction:rtl;
+      white-space:nowrap;
+      font-size:13px;
+    }
+    .crumb-home{
+      display:flex;
+      align-items:center;
+      gap:7px;
+      padding:5px 13px;
+      border:1px solid rgba(193,242,160,.3);
+      border-radius:24px;
+      background:rgba(255,255,255,.1);
+      text-decoration:none;
+    }
+    .crumb-home:hover{background:rgba(255,255,255,.17)}
+    .crumb-home svg,.icon-button svg,.icon svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+    .crumb-separator{color:var(--lime-soft);font-size:20px;line-height:1}
+    .crumb-firm{max-width:230px;overflow:hidden;text-overflow:ellipsis;color:#e3f3df}
+    .top-tools{order:1;display:flex;align-items:center;gap:9px;min-width:0}
+    .top-profile-menu{order:5;position:relative;margin-left:4px}
+    .top-profile-trigger{min-height:42px;display:flex;align-items:center;gap:8px;padding:4px 11px 4px 5px;border:1px solid rgba(255,255,255,.25);border-radius:24px;background:rgba(255,255,255,.09);color:#fff;cursor:pointer;list-style:none}
+    .top-profile-trigger::-webkit-details-marker{display:none}
+    .top-profile-trigger:hover,.top-profile-menu[open] .top-profile-trigger{background:rgba(255,255,255,.17)}
+    .top-profile-trigger img,.top-profile-avatar{width:32px;height:32px;display:grid;place-items:center;overflow:hidden;border:1px solid rgba(255,255,255,.65);border-radius:50%;background:#c9f49e;color:#145333;object-fit:cover;font:800 13px/1 Inter,sans-serif}
+    .top-profile-trigger strong{max-width:160px;overflow:hidden;color:#f2fff1;font:700 13px/1.2 Inter,sans-serif;text-overflow:ellipsis;white-space:nowrap}
+    .top-profile-trigger svg{width:16px;height:16px;fill:none;stroke:#d9f3d7;stroke-width:2}
+    .top-profile-dropdown{position:absolute;top:calc(100% + 9px);right:0;z-index:30;width:190px;padding:7px;border:1px solid rgba(255,255,255,.12);border-radius:12px;background:#fff;box-shadow:0 12px 30px rgba(0,0,0,.25);color:#24412e}
+    .top-profile-dropdown a,.top-profile-dropdown button{width:100%;display:flex;align-items:center;gap:8px;padding:10px;border:0;border-radius:8px;background:transparent;color:#36513e;text-align:left;text-decoration:none;font:700 13px/1.2 Inter,sans-serif;cursor:pointer}
+    .top-profile-dropdown a:hover,.top-profile-dropdown button:hover{background:#eff7ef}
+    .top-profile-dropdown form{margin:0}
+    .icon-button{
+      width:35px;
+      height:35px;
+      flex:0 0 35px;
+      display:grid;
+      place-items:center;
+      padding:0;
+      color:#fff;
+      border:1px solid rgba(255,255,255,.22);
+      border-radius:50%;
+      background:rgba(255,255,255,.08);
+      transition:background .16s ease,transform .16s ease;
+    }
+    .icon-button:hover{background:rgba(255,255,255,.2);transform:translateY(-1px)}
+    .main-content{width:100%;max-width:1900px;margin:0 auto;padding:18px 1.35% 24px;flex:1}
+    .tile-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:11px;margin-bottom:16px}
+    .menu-tile{
+      min-width:0;
+      min-height:92px;
+      position:relative;
+      display:flex;
+      flex-direction:column;
+      align-items:center;
+      justify-content:center;
+      gap:4px;
+      padding:8px 7px 11px;
+      overflow:hidden;
+      color:#fff;
+      border:1px solid rgba(131,213,59,.16);
+      border-radius:16px;
+      background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.025));
+      text-decoration:none;
+      text-align:center;
+      transition:transform .18s ease,background .18s ease,border-color .18s ease,box-shadow .18s ease;
+    }
+    .menu-tile::before{
+      content:"";
+      position:absolute;
+      bottom:-25px;
+      left:-7%;
+      width:114%;
+      height:37px;
+      border-radius:50% 50% 0 0;
+      background:linear-gradient(90deg,#c1ed7f,#62c932);
+      opacity:.9;
+      transition:bottom .18s ease;
+    }
+    .menu-tile::after{
+      content:"";
+      position:absolute;
+      right:0;
+      bottom:0;
+      left:0;
+      height:4px;
+      background:linear-gradient(90deg,#a4e84e,#55b936);
+    }
+    .menu-tile:hover,.menu-tile:focus-visible{
+      transform:translateY(-2px);
+      border-color:rgba(163,230,106,.55);
+      background:linear-gradient(145deg,rgba(255,255,255,.1),rgba(255,255,255,.045));
+      box-shadow:0 8px 20px rgba(0,0,0,.16);
+      outline:none;
+    }
+    .menu-tile:hover::before,.menu-tile:focus-visible::before{bottom:-19px}
+    .tile-icon{position:relative;z-index:1;display:grid;place-items:center;height:34px;color:#08733a}
+    .tile-icon svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+    .tile-label{position:relative;z-index:1;font-size:15px;font-weight:600;line-height:1.55;color:#fff}
+    .hero-banner{
+      min-height:240px;
+      position:relative;
+      overflow:hidden;
+      display:flex;
+      align-items:center;
+      direction:ltr;
+      border:1px solid rgba(128,212,59,.12);
+      border-radius:17px;
+      background:#06421f;
+      box-shadow:0 8px 22px rgba(0,0,0,.2);
+    }
+    .hero-image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 52%}
+    .hero-shade{
+      position:absolute;
+      inset:0;
+      background:linear-gradient(270deg,rgba(0,48,20,.96) 0%,rgba(0,48,20,.78) 27%,rgba(0,48,20,.12) 65%,rgba(0,48,20,.02) 100%);
+    }
+    .hero-copy{position:relative;z-index:1;width:min(68%,780px);margin-left:auto;padding:22px 6% 22px 2%;direction:rtl;text-align:right}
+    .hero-title{
+      max-width:100%;
+      overflow-wrap:anywhere;
+      margin:0;
+      color:#fff;
+      font:700 clamp(30px,3.8vw,48px)/2 'Noto Nastaliq Urdu','Jameel Noori Nastaleeq',serif;
+      letter-spacing:normal;
+      direction:rtl;
+      text-align:right;
+      text-shadow:0 2px 8px rgba(0,0,0,.28);
+    }
+    .hero-rule{width:min(90%,420px);height:3px;margin:5px 0 8px auto;background:linear-gradient(270deg,#82e51f,rgba(130,229,31,.08))}
+    .hero-address{max-width:100%;margin:0;overflow-wrap:anywhere;color:#fff;font-size:15px;line-height:2.2;direction:rtl;text-align:right;text-shadow:0 2px 5px rgba(0,0,0,.75)}
+    .bottom-nav{
+      min-height:72px;
+      position:fixed;
+      z-index:20;
+      right:0;
+      bottom:0;
+      left:0;
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:4px;
+      padding:7px 2.1%;
+      color:#fff;
+      background:linear-gradient(100deg,#003e21,#075b2e 50%,#003c20);
+      border-top:3px solid #7bd239;
+      box-shadow:0 -5px 18px rgba(0,49,22,.24);
+    }
+    .bottom-nav::before{
+      content:"";
+      position:absolute;
+      inset:0;
+      opacity:.12;
+      pointer-events:none;
+      background:radial-gradient(ellipse at 0 50%,#8bdc32 0,transparent 17%),radial-gradient(ellipse at 100% 50%,#8bdc32 0,transparent 17%);
+    }
+    .footer-item{
+      position:relative;
+      z-index:1;
+      flex:1 1 0;
+      min-width:0;
+      height:49px;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      gap:8px;
+      padding:4px 9px;
+      color:#fff;
+      border:0;
+      border-right:1px solid rgba(255,255,255,.32);
+      background:transparent;
+      text-decoration:none;
+      text-align:center;
+      white-space:nowrap;
+      transition:background .15s ease;
+    }
+    .footer-item:hover,.footer-item:focus-visible,.footer-item.active{border-radius:11px;background:rgba(255,255,255,.12);outline:none}
+    .footer-item:last-of-type{border-right:0}
+    .footer-item>span:last-child{overflow:hidden;text-overflow:ellipsis;font-size:14px;font-weight:600}
+    .footer-icon{display:grid;place-items:center;flex:0 0 25px}
+    .footer-icon svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+    .report-crumb{position:relative;z-index:2;flex:1 1 0;min-width:0}
+    .report-toggle{width:100%;border-right:0}
+    .report-toggle[aria-expanded="true"]{border-radius:11px 11px 0 0;background:rgba(255,255,255,.12)}
+    .report-toggle .chevron{width:15px;height:15px;flex:0 0 15px;transition:transform .2s ease}
+    .report-toggle[aria-expanded="true"] .chevron{transform:rotate(180deg)}
+    .report-menu{
+      position:absolute;
+      left:0;
+      bottom:calc(100% + 13px);
+      width:min(440px,calc(100vw - 24px));
+      max-height:min(65vh,490px);
+      overflow:auto;
+      padding:12px;
+      border:1px solid rgba(160,220,128,.25);
+      border-radius:15px;
+      background:linear-gradient(145deg,#0d3821,#082718);
+      box-shadow:0 16px 38px rgba(0,0,0,.4);
+      opacity:0;
+      visibility:hidden;
+      pointer-events:none;
+      transform:translateY(12px);
+      transform-origin:bottom right;
+      transition:opacity .2s ease,transform .2s ease,visibility .2s;
+    }
+    .report-menu.open{opacity:1;visibility:visible;pointer-events:auto;transform:translateY(0)}
+    .report-menu-heading{padding:3px 8px 8px;color:#c4e7b6;font-size:13px;font-weight:600}
+    .report-menu-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+    .report-link{
+      min-width:0;
+      display:flex;
+      align-items:center;
+      gap:8px;
+      padding:8px 10px;
+      color:#f2fff0;
+      border:1px solid rgba(255,255,255,.07);
+      border-radius:9px;
+      background:rgba(255,255,255,.045);
+      text-decoration:none;
+      font-size:13px;
+      line-height:1.7;
+      transition:background .15s ease,border-color .15s ease;
+    }
+    .report-link:hover,.report-link:focus-visible{border-color:rgba(157,226,113,.35);background:rgba(255,255,255,.12);outline:none}
+    .report-link svg{width:17px;height:17px;flex:0 0 17px;fill:none;stroke:#9fe266;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+    .notice{
+      position:fixed;
+      z-index:40;
+      right:50%;
+      bottom:88px;
+      max-width:calc(100vw - 24px);
+      padding:8px 15px;
+      color:#fff;
+      border:1px solid rgba(255,255,255,.12);
+      border-radius:24px;
+      background:#123e25;
+      box-shadow:0 5px 15px rgba(0,0,0,.24);
+      font-size:12px;
+      opacity:0;
+      pointer-events:none;
+      transform:translate(50%,10px);
+      transition:opacity .18s ease,transform .18s ease;
+    }
+    .notice.show{opacity:1;transform:translate(50%,0)}
+    body.light{color:#15281a;background:linear-gradient(180deg,#eaf5e7,#dcebd8)}
+    body.light .app-shell{background:linear-gradient(180deg,#eaf5e7,#dcebd8)}
+    body.light .menu-tile{color:#17341e;background:linear-gradient(145deg,#fff,#f2f8ee);border-color:#d3e8cb}
+    body.light .tile-label{color:#17341e}
+    body.light .hero-shade{background:linear-gradient(270deg,rgba(0,48,20,.88) 0%,rgba(0,48,20,.65) 30%,rgba(0,48,20,.08) 72%,transparent 100%)}
+    @media(max-width:1050px){
+      .tile-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+      .topbar{gap:12px}
+      .dashboard-date-time{gap:9px;padding:7px 11px}
+      .dashboard-date-time-date{font-size:12px}
+      .dashboard-date-time-time{font-size:18px}
+    }
+    @media(max-width:700px){
+      .app-shell{padding-bottom:68px}
+      .topbar{min-height:58px;flex-wrap:wrap;padding:7px 12px;gap:7px}
+      .brand-mark{width:32px;height:32px;flex-basis:32px}
+      .brand-lockup{gap:7px}
+      .brand-mark{width:32px;height:32px;flex-basis:32px}
+      .contact-prompt{font-size:10px}
+      .contact-link{font-size:10px}
+      .dashboard-date-time{order:6;flex:0 0 100%;justify-content:center;gap:10px;padding:8px 10px}
+      .dashboard-date-time-copy{grid-template-columns:auto auto;align-items:center;column-gap:8px}
+      .dashboard-date-time-date{font-size:13px}
+      .dashboard-date-time-time{font-size:19px}
+      .dashboard-date-time-icon{width:22px;height:22px;flex-basis:22px}
+      .top-crumb{gap:5px;font-size:11px}
+      .crumb-home{gap:4px;padding:4px 8px}
+      .crumb-home svg{width:16px;height:16px}
+      .crumb-firm{max-width:95px}
+      .top-tools{gap:5px}
+      .top-profile-trigger{min-height:34px;gap:5px;padding:2px 6px 2px 3px}
+      .top-profile-trigger img,.top-profile-avatar{width:28px;height:28px}
+      .top-profile-trigger strong{max-width:72px;font-size:10px}
+      .top-profile-trigger>svg{width:13px;height:13px}
+      .icon-button{width:30px;height:30px;flex-basis:30px}
+      .icon-button svg{width:16px;height:16px}
+      .main-content{padding:12px 10px 18px}
+      .tile-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px}
+      .menu-tile{min-height:83px;border-radius:12px}
+      .tile-icon{height:28px}
+      .tile-icon svg{width:24px;height:24px}
+      .tile-label{font-size:12px}
+      .hero-banner{min-height:220px;border-radius:13px}
+      .hero-copy{width:88%;padding:20px 6% 20px 2%}
+      .hero-title{font-size:clamp(24px,6.2vw,38px);line-height:2.1}
+      .hero-address{font-size:13px;line-height:2.1}
+      .bottom-nav{min-height:66px;padding:6px 6px;gap:1px}
+      .footer-item{height:46px;gap:4px;padding:3px 5px}
+      .footer-item>span:last-child{font-size:10px}
+      .footer-icon{flex-basis:20px}
+      .footer-icon svg{width:20px;height:20px}
+      .report-toggle .chevron{display:none}
+      .report-menu{max-height:58vh;padding:9px}
+      .report-link{padding:6px 7px;font-size:11px}
+    }
+    @media(max-width:420px){
+      .top-crumb .crumb-separator,.crumb-firm{display:none}
+      .top-crumb{margin-inline:0}
+      .crumb-home{padding:5px}
+      .crumb-home span{display:none}
+      .tile-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .hero-copy{width:94%;padding-right:5%}
+      .footer-item>span:last-child{font-size:9px}
+      .footer-icon{flex-basis:17px}
+      .footer-icon svg{width:17px;height:17px}
+      .report-menu-grid{grid-template-columns:1fr}
+    }
+    @media(prefers-reduced-motion:reduce){
+      *,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important}
+    }
+  </style>
 </head>
 <body>
+  @php
+    $bannerAddress = collect([
+        $client->address,
+        $client->shop_number ? 'دکان نمبر '.$client->shop_number : null,
+        $client->city,
+    ])->filter()->implode('، ');
+    $menuItems = [
+        ['label' => 'نیو کھاتہ', 'route' => 'client.portal.accounts.create', 'icon' => 'account'],
+        ['label' => 'نیو جنس', 'route' => 'client.portal.items.create', 'icon' => 'item'],
+        ['label' => 'سیل مال', 'route' => 'client.portal.bills.sale', 'icon' => 'sale'],
+        ['label' => 'بنام رقم', 'route' => 'client.portal.vouchers.debit', 'icon' => 'transfer'],
+        ['label' => 'جمع رقم', 'route' => 'client.portal.vouchers.credit', 'icon' => 'cash'],
+        ['label' => 'اگراہی جمع', 'route' => 'client.portal.vouchers.agrai', 'icon' => 'cash'],
+        ['label' => 'JV جمع/بنام', 'route' => 'client.portal.vouchers.jv', 'icon' => 'transfer'],
+        ['label' => 'بل پرنٹ', 'route' => 'client.portal.bills.index', 'icon' => 'document'],
+        ['label' => 'تمام سیل بل', 'route' => 'client.portal.bills.sale.all', 'icon' => 'document'],
+        ['label' => 'تمام بل', 'route' => 'client.portal.bills.all', 'icon' => 'document'],
+        ['label' => 'کھاتہ پارٹی', 'route' => 'client.portal.ledger.party', 'icon' => 'account'],
+        ['label' => 'مال کھاتہ', 'route' => 'client.portal.stock.ledger', 'icon' => 'item'],
+    ];
+    $reportItems = [
+        ['label' => 'روزنامچہ', 'route' => 'client.portal.reports.dailybook', 'icon' => 'calendar'],
+        ['label' => 'کیش بک', 'route' => 'client.portal.reports.cash', 'icon' => 'cash'],
+        ['label' => 'بیلنس شیٹ', 'route' => 'client.portal.reports.balance', 'icon' => 'document'],
+        ['label' => 'اگراہی شیٹ', 'route' => 'client.portal.reports.agrai', 'icon' => 'document'],
+        ['label' => 'تمام سیل بل', 'route' => 'client.portal.bills.sale.all', 'icon' => 'sale'],
+        ['label' => 'تمام بل', 'route' => 'client.portal.bills.all', 'icon' => 'document'],
+        ['label' => 'کھاتہ پارٹی', 'route' => 'client.portal.ledger.party', 'icon' => 'account'],
+        ['label' => 'بنام کھاتہ', 'route' => 'client.portal.ledger.banam', 'icon' => 'transfer'],
+        ['label' => 'مال کھاتہ', 'route' => 'client.portal.stock.ledger', 'icon' => 'item'],
+    ];
+  @endphp
 
-<!-- LEFT SIDEBAR -->
-<div id="ls">
-  <div class="s-top"><img src="{{ asset('images/elemeentra-logo.jpeg') }}" alt="Logo"></div>
-  <div class="s-nav">
-    <a href="{{ route('client.portal.accounts.create',$client->slug) }}" class="si">
-      <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zM4 19.235v-.11a6.375 6.375 0 0112.75 0v.109A12.318 12.318 0 0110.374 21c-2.331 0-4.512-.645-6.374-1.766z"/></svg>
-      <span>نیو کسٹمر</span></a>
-    <a href="{{ route('client.portal.items.create',$client->slug) }}" class="si">
-      <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z"/></svg>
-      <span>نیو جنس</span></a>
-    <a href="{{ route('client.portal.bills.sale',$client->slug) }}" class="si">
-      <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75"/></svg>
-      <span>سیل مال</span></a>
-    <a href="{{ route('client.portal.bills.index',$client->slug) }}" class="si">
-      <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6.72 13.829c-.224.72-.101 1.5.247 2.158m0 0a3 3 0 004.985 1.218M7 10h10m-7 3h7m-10.5 3H17a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0017 4.5H7A2.25 2.25 0 004.75 6.75v8.25A2.25 2.25 0 007 17.25z"/></svg>
-      <span>بل پرنٹ</span></a>
-    <a href="{{ route('client.portal.ledger.banam',$client->slug) }}" class="si">
-      <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 9h3.75M15 12h3.75M15 15h3.75M4.5 19.5h15a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25v10.5A2.25 2.25 0 004.5 19.5zm6-10.125a1.875 1.875 0 11-3.75 0 1.875 1.875 0 013.75 0zm1.294 6.336a6.721 6.721 0 01-3.17.789 6.721 6.721 0 01-3.17-.789 3.376 3.376 0 016.34 0z"/></svg>
-      <span>بنام گاہک</span></a>
-    <a href="{{ route('client.portal.stock.ledger',$client->slug) }}" class="si">
-      <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3v11.25A2.25 2.25 0 006 16.5h2.25M3.75 3h-1.5m1.5 0h16.5m0 0h1.5m-1.5 0v11.25A2.25 2.25 0 0118 16.5h-2.25m-7.5 0h7.5m-7.5 0l-1 3m8.5-3l1 3m0 0l.5 1.5m-.5-1.5h-9.5m0 0l-.5 1.5m.75-9l3-3 2.148 2.148A12.061 12.061 0 0116.5 7.605"/></svg>
-      <span>مال کھاتہ</span></a>
-  </div>
-  <div class="s-bot">
-    <a href="{{ route('client.portal.settings',$client->slug) }}" class="si">
-      <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 010 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 010-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-      <span style="font-family:sans-serif;font-size:9px">Settings</span></a>
-    <a href="{{ route('client.portal.ai-settings',$client->slug) }}" class="si">
-      <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 00-2.456 2.456z"/></svg>
-      <span style="font-family:sans-serif;font-size:9px">AI Agent</span></a>
-    <form method="POST" action="/{{ $client->slug }}/logout">@csrf
-      <button type="submit" class="si">
-        <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9"/></svg>
-        <span style="font-family:sans-serif;font-size:9px">Logout</span></button></form>
-  </div>
-</div>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="top-tools">
+        <button class="icon-button" id="themeButton" type="button" aria-label="تھیم تبدیل کریں" title="تھیم تبدیل کریں">
+          <svg viewBox="0 0 24 24"><path d="M20.5 15.5A8.5 8.5 0 0 1 8.5 3.5 8.7 8.7 0 1 0 20.5 15.5Z"/></svg>
+        </button>
+        <button class="icon-button" id="screenButton" type="button" aria-label="فل اسکرین" title="فل اسکرین">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>
+        </button>
+      </div>
 
-<!-- RIGHT SIDEBAR -->
-<div id="rs">
-  <div class="s-top">
-    <svg width="26" height="26" fill="none" stroke="rgba(255,255,255,.6)" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z"/></svg>
-  </div>
-  <div class="s-nav">
-    <a href="{{ route('client.portal.vouchers.jv',$client->slug) }}" class="si"><svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5"/></svg><span>JV</span></a>
-    <a href="{{ route('client.portal.vouchers.debit',$client->slug) }}" class="si"><svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 6L9 12.75l4.286-4.286a11.948 11.948 0 014.306 6.43l.776 2.898m0 0l3.182-5.511m-3.182 5.51l-5.511-3.181"/></svg><span>بنام رقم</span></a>
-    <a href="{{ route('client.portal.vouchers.credit',$client->slug) }}" class="si"><svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18L9 11.25l4.306 4.307a11.95 11.95 0 015.814-5.519l2.74-1.22m0 0l-5.94-2.28m5.94 2.28l-2.28 5.941"/></svg><span>جمع رقم</span></a>
-    <a href="{{ route('client.portal.vouchers.agrai',$client->slug) }}" class="si"><svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg><span>وصولی رقم</span></a>
-    <a href="{{ route('client.portal.reports.agrai',$client->slug) }}" class="si"><svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25z"/></svg><span>شیٹ</span></a>
-    <a href="{{ route('client.portal.reports.cash',$client->slug) }}" class="si"><svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75"/></svg><span>کیش بک</span></a>
-    <a href="{{ route('client.portal.reports.dailybook',$client->slug) }}" class="si"><svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5"/></svg><span>روزنامچہ</span></a>
-    <a href="{{ route('client.portal.reports.balance',$client->slug) }}" class="si"><svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v17.25m0 0c-1.472 0-2.882.265-4.185.75M12 20.25c1.472 0 2.882.265 4.185.75M18.75 4.97A48.416 48.416 0 0012 4.5c-2.291 0-4.545.16-6.75.47m13.5 0c1.01.143 2.01.317 3 .52m-3-.52l2.62 10.726c.122.499-.106 1.028-.589 1.202a5.988 5.988 0 01-2.031.352 5.988 5.988 0 01-2.031-.352c-.483-.174-.711-.703-.59-1.202L18.75 4.971zm-16.5.52c.99-.203 1.99-.377 3-.52m0 0l2.62 10.726c.122.499-.106 1.028-.589 1.202a5.989 5.989 0 01-2.031.352 5.989 5.989 0 01-2.031-.352c-.483-.174-.711-.703-.59-1.202L5.25 4.971z"/></svg><span>بیلنس</span></a>
-    <a href="{{ route('client.portal.ledger.party',$client->slug) }}" class="si"><svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17.982 18.725A7.488 7.488 0 0012 15.75a7.488 7.488 0 00-5.982 2.975m11.963 0a9 9 0 10-11.963 0m11.963 0A8.966 8.966 0 0112 21a8.966 8.966 0 01-5.982-2.275M15 9.75a3 3 0 11-6 0 3 3 0 016 0z"/></svg><span>کھاتہ پارٹی</span></a>
-  </div>
-</div>
+      <div class="dashboard-date-time" role="group" aria-label="Current date and time in Pakistan Standard Time">
+        <span class="dashboard-date-time-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01"/></svg>
+        </span>
+        <span class="dashboard-date-time-copy">
+          <time class="dashboard-date-time-date" id="dashboard-date" datetime="{{ now('Asia/Karachi')->toIso8601String() }}">
+            {{ now('Asia/Karachi')->format('D, d M Y') }}
+          </time>
+          <time class="dashboard-date-time-time" id="dashboard-time" datetime="{{ now('Asia/Karachi')->toIso8601String() }}">
+            {{ now('Asia/Karachi')->format('h:i A') }}
+          </time>
+        </span>
+      </div>
 
-<!-- MAIN -->
-<div id="main">
+      <nav class="top-crumb" aria-label="صفحے کی جگہ">
+        <a class="crumb-home" href="{{ route('client.portal.dashboard', $client->slug) }}">
+          <svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/></svg>
+          <span>ڈیش بورڈ</span>
+        </a>
+        <span class="crumb-separator" aria-hidden="true">‹</span>
+        <span class="crumb-firm">مرکزی صفحہ</span>
+      </nav>
 
-  <!-- TITLE BAR -->
-  <div class="tbar">
-    <svg width="18" height="18" fill="none" stroke="rgba(255,255,255,.7)" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17.25v1.007a3 3 0 01-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0115 18.257V17.25m6-12V15a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 15V5.25m18 0A2.25 2.25 0 0018.75 3H5.25A2.25 2.25 0 003 5.25m18 0H3"/></svg>
-    <h3>{{ $client->name }}
-      @if ($client->shop_number)
-        &mdash; دکان {{ $client->shop_number }}
-      @endif
-      @if ($client->city)
-        &mdash; {{ $client->city }}
-      @endif
-    </h3>
-    <form method="POST" action="/{{ $client->slug }}/logout" style="margin-right:auto">@csrf
-      <button type="submit" class="lbtn">
-        <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9"/></svg>
-        Logout</button></form>
-  </div>
+      <div class="brand-lockup" dir="rtl">
+        <a class="brand-mark" href="{{ route('client.portal.dashboard', $client->slug) }}" aria-label="ڈیش بورڈ">
+          <img src="{{ asset('images/elemeentra-logo.jpeg') }}" alt="Elemeentra">
+        </a>
+        <div class="contact-copy">
+          <span class="contact-prompt">سافٹ ویئر کے لیے رابطہ کریں</span>
+          <a class="contact-link" href="https://wa.me/923260161325" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp پر رابطہ کریں: 03260161325">
+            <span>Contact: 03260161325</span>
+          </a>
+        </div>
+      </div>
 
-  <!-- TOP ICON BUTTONS ROW -->
-  <div class="trow"><ul>
-    <li><span class="badge">30</span>
-      <a href="{{ route('client.portal.accounts.create',$client->slug) }}" class="ibox">
-        <svg fill="none" stroke="#1565c0" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zM4 19.235v-.11a6.375 6.375 0 0112.75 0v.109A12.318 12.318 0 0110.374 21c-2.331 0-4.512-.645-6.374-1.766z"/></svg>
-        <span class="lbl">نیو کھاتہ</span></a>
-      <div class="ddm"><a href="{{ route('client.portal.accounts.create',$client->slug) }}">ایڈ نیو کسٹمر</a><a href="{{ route('client.portal.items.create',$client->slug) }}">ایڈ نیو جنس</a><a href="{{ route('client.portal.accounts.index',$client->slug) }}">تمام کسٹمر</a></div></li>
-    <li><span class="badge">30</span>
-      <a href="{{ route('client.portal.bills.sale',$client->slug) }}" class="ibox">
-        <svg fill="none" stroke="#1565c0" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75"/></svg>
-        <span class="lbl">سیل مال</span></a>
-      <div class="ddm"><a href="{{ route('client.portal.bills.sale',$client->slug) }}">سیل مال</a></div></li>
-    <li><span class="badge">30</span>
-      <a href="#" class="ibox">
-        <svg fill="none" stroke="#1565c0" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25z"/></svg>
-        <span class="lbl">انوائس</span></a>
-      <div class="ddm"><a href="{{ route('client.portal.reports.balance',$client->slug) }}">بیلنس شیٹ</a><a href="{{ route('client.portal.reports.dailybook',$client->slug) }}">روزنامچہ</a><a href="{{ route('client.portal.reports.agrai',$client->slug) }}">اگراہی شیٹ</a><a href="{{ route('client.portal.ledger.banam',$client->slug) }}">بنام گاہک</a></div></li>
-    <li><span class="badge">30</span>
-      <a href="{{ route('client.portal.reports.dailybook',$client->slug) }}" class="ibox">
-        <svg fill="none" stroke="#1565c0" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5"/></svg>
-        <span class="lbl">روزنامچہ</span></a>
-      <div class="ddm"><a href="{{ route('client.portal.vouchers.debit',$client->slug) }}">بنام</a><a href="{{ route('client.portal.vouchers.credit',$client->slug) }}">جمع</a><a href="{{ route('client.portal.reports.dailybook',$client->slug) }}">روزنامچہ</a></div></li>
-    <li><span class="badge">30</span>
-      <a href="{{ route('client.portal.ledger.party',$client->slug) }}" class="ibox">
-        <svg fill="none" stroke="#1565c0" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 9h3.75M15 12h3.75M15 15h3.75M4.5 19.5h15a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25v10.5A2.25 2.25 0 004.5 19.5zm6-10.125a1.875 1.875 0 11-3.75 0 1.875 1.875 0 013.75 0zm1.294 6.336a6.721 6.721 0 01-3.17.789 6.721 6.721 0 01-3.17-.789 3.376 3.376 0 016.34 0z"/></svg>
-        <span class="lbl">کھاتہ</span></a>
-      <div class="ddm"><a href="{{ route('client.portal.ledger.party',$client->slug) }}">کھاتہ پارٹی</a></div></li>
-    <li><span class="badge">30</span>
-      <a href="{{ route('client.portal.stock.ledger',$client->slug) }}" class="ibox">
-        <svg fill="none" stroke="#1565c0" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z"/></svg>
-        <span class="lbl">اسٹاک</span></a>
-      <div class="ddm"><a href="{{ route('client.portal.stock.ledger',$client->slug) }}">اسٹاک لیجر</a></div></li>
-  </ul></div>
-
-  <!-- QUICK BOXES -->
-  <div class="qrow"><ul>
-    @php $ql=[['l'=>'روزنامچہ','r'=>'client.portal.reports.dailybook','i'=>'cal'],['l'=>'کیش بک','r'=>'client.portal.reports.cash','i'=>'csh'],['l'=>'بیلنس شیٹ','r'=>'client.portal.reports.balance','i'=>'scl'],['l'=>'اگراہی شیٹ','r'=>'client.portal.reports.agrai','i'=>'doc'],['l'=>'اگراہی جمع','r'=>'client.portal.vouchers.agrai','i'=>'$'],['l'=>'بنام','r'=>'client.portal.vouchers.debit','i'=>'$'],['l'=>'جمع','r'=>'client.portal.vouchers.credit','i'=>'$'],['l'=>'JV جمع/بنام','r'=>'client.portal.vouchers.jv','i'=>'sw'],['l'=>'بنام اگراہی','r'=>'client.portal.ledger.banam','i'=>'$'],['l'=>'تمام بل','r'=>'client.portal.bills.index','i'=>'lst'],['l'=>'بیوپاری کھاتہ','r'=>'client.portal.ledger.party','i'=>'usr']]; @endphp
-    @foreach($ql as $q)
-    <li><a href="{{ route($q['r'],$client->slug) }}" class="qbox">
-      <svg width="26" height="26" fill="none" stroke="#1565c0" stroke-width="1.5" viewBox="0 0 24 24">
-        @if($q['i']==='cal')<path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5"/>
-        @elseif($q['i']==='csh')<path stroke-linecap="round" stroke-linejoin="round" d="M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-        @elseif($q['i']==='scl')<path stroke-linecap="round" stroke-linejoin="round" d="M12 3v17.25m0 0c-1.472 0-2.882.265-4.185.75M12 20.25c1.472 0 2.882.265 4.185.75M18.75 4.97A48.416 48.416 0 0012 4.5c-2.291 0-4.545.16-6.75.47m13.5 0c1.01.143 2.01.317 3 .52m-3-.52l2.62 10.726c.122.499-.106 1.028-.589 1.202a5.988 5.988 0 01-2.031.352 5.988 5.988 0 01-2.031-.352c-.483-.174-.711-.703-.59-1.202L18.75 4.971zm-16.5.52c.99-.203 1.99-.377 3-.52m0 0l2.62 10.726c.122.499-.106 1.028-.589 1.202a5.989 5.989 0 01-2.031.352 5.989 5.989 0 01-2.031-.352c-.483-.174-.711-.703-.59-1.202L5.25 4.971z"/>
-        @elseif($q['i']==='doc')<path stroke-linecap="round" stroke-linejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25z"/>
-        @elseif($q['i']==='sw')<path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5"/>
-        @elseif($q['i']==='lst')<path stroke-linecap="round" stroke-linejoin="round" d="M8.25 6.75h12M8.25 12h12m-12 5.25h12M3.75 6.75h.007v.008H3.75V6.75zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zM3.75 12h.007v.008H3.75V12zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm-.375 5.25h.007v.008H3.75v-.008zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z"/>
-        @elseif($q['i']==='usr')<path stroke-linecap="round" stroke-linejoin="round" d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z"/>
-        @else<path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75"/>
-        @endif
-      </svg>
-      <span>{{ $q['l'] }}</span></a></li>
-    @endforeach
-  </ul></div>
-
-  <!-- HERO -->
-  <div class="hero">
-    <div class="hero-bg"></div>
-    <div class="hero-ct">
-      <h1>{{ $client->name }}</h1>
-      @if($client->proprietor_name)<div class="sub">سرپرست {{ $client->proprietor_name }}</div>@endif
-      @if($client->address)<div class="sub">{{ $client->address }}</div>@endif
-      @if ($client->shop_number || $client->city)
-        <div class="sub">
-          @if ($client->shop_number)
-            دکان نمبر {{ $client->shop_number }}
+      <details class="top-profile-menu">
+        <summary class="top-profile-trigger">
+          @if ($portalProfile['avatar_url'])
+            <img src="{{ $portalProfile['avatar_url'] }}" alt="">
+          @else
+            <span class="top-profile-avatar">{{ mb_strtoupper(mb_substr($portalProfile['name'], 0, 1)) }}</span>
           @endif
-          @if ($client->city)
-            {{ $client->city }}
+          <strong>{{ $portalProfile['name'] }}</strong>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+        </summary>
+        <div class="top-profile-dropdown">
+          <a href="{{ route('client.portal.settings', ['slug' => $client->slug, 'section' => 'users_security', 'profile' => 1]) }}">My Profile</a>
+          <form method="POST" action="{{ route('client.portal.logout', ['slug' => $client->slug]) }}">@csrf<button type="submit">Log out</button></form>
+        </div>
+      </details>
+    </header>
+
+    <main class="main-content">
+      <section class="tile-grid" aria-label="ڈیٹا انٹری اور کام کے صفحات">
+        @foreach ($menuItems as $item)
+          <a class="menu-tile" href="{{ route($item['route'], $client->slug) }}">
+            <span class="tile-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                @if ($item['icon'] === 'account')
+                  <circle cx="9" cy="8" r="3.2"/>
+                  <path d="M3 20c.5-4 2.5-6 6-6s5.5 2 6 6M18 7v8M14 11h8"/>
+                @elseif ($item['icon'] === 'item')
+                  <path d="M3 7h18l-1.4 13H4.4L3 7Z"/>
+                  <path d="M8 7V5a4 4 0 0 1 8 0v2M9 11h6"/>
+                @elseif ($item['icon'] === 'sale')
+                  <rect x="2.5" y="4" width="19" height="13" rx="2"/>
+                  <path d="M8 21h8M12 17v4"/>
+                @elseif ($item['icon'] === 'transfer')
+                  <path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4"/>
+                @elseif ($item['icon'] === 'cash')
+                  <ellipse cx="10" cy="5" rx="6" ry="2.5"/>
+                  <path d="M4 5v5c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5V5M4 10v5c0 1.4 2.7 2.5 6 2.5M18 9v11M14 15h8"/>
+                @else
+                  <path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7"/>
+                @endif
+              </svg>
+            </span>
+            <span class="tile-label">{{ $item['label'] }}</span>
+          </a>
+        @endforeach
+      </section>
+
+      <section class="hero-banner" aria-label="{{ $client->name }}">
+        <img class="hero-image" src="{{ asset('images/client-dashboard-market-banner.png') }}" alt="">
+        <div class="hero-shade"></div>
+        <div class="hero-copy">
+          <h1 class="hero-title">{{ $client->name }}</h1>
+          <div class="hero-rule" aria-hidden="true"></div>
+          @if ($bannerAddress)
+            <p class="hero-address">{{ $bannerAddress }}</p>
           @endif
         </div>
-      @endif
-      @if($client->phone)<div class="sub">{{ $client->phone }}</div>@endif
-    </div>
-  </div>
+      </section>
+    </main>
 
-  <!-- DAILY BOOK -->
-  <div class="dbw">
-    <div class="wcard">
-      <div class="wh">
-        <svg width="15" height="15" fill="none" stroke="#93c5fd" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25"/></svg>
-        <h6>روزنامچہ</h6>
-      </div>
-      <div class="wb">
-        <form method="GET" action="{{ route('client.portal.reports.dailybook',$client->slug) }}">
-          <div class="dr">
-            <input type="date" name="from" value="{{ date('Y-m-d') }}">
-            <input type="date" name="to" value="{{ date('Y-m-d') }}">
-            <button type="submit">روزنامچہ دیکھیں</button>
+    <footer class="bottom-nav" aria-label="فوری نیویگیشن">
+      <a class="footer-item active" href="{{ route('client.portal.dashboard', $client->slug) }}">
+        <span class="footer-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/></svg></span>
+        <span>ڈیش بورڈ</span>
+      </a>
+      <a class="footer-item" href="{{ route('client.portal.settings', $client->slug) }}">
+        <span class="footer-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 1.72l-.12.85a2 2 0 0 1-1 1.73l-.72.42a2 2 0 0 1-1.99 0l-.73-.42a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.72.42a2 2 0 0 1 1 1.73v.84a2 2 0 0 1-1 1.73l-.72.42a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.73-.42a2 2 0 0 1 1.99 0l.72.42a2 2 0 0 1 1 1.73l.12.85a2 2 0 0 0 2 1.72h.44a2 2 0 0 0 2-1.72l.12-.85a2 2 0 0 1 1-1.73l.72-.42a2 2 0 0 1 1.99 0l.73.42a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.72-.42a2 2 0 0 1-1-1.73v-.84a2 2 0 0 1 1-1.73l.72-.42a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.73.42a2 2 0 0 1-1.99 0l-.72-.42a2 2 0 0 1-1-1.73l-.12-.85A2 2 0 0 0 12.22 2Z"/><circle cx="12" cy="12" r="3"/></svg></span>
+        <span>Settings</span>
+      </a>
+      <a class="footer-item" href="{{ route('client.portal.analysis', $client->slug) }}">
+        <span class="footer-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m7 14 4-4 4 3 6-7"/></svg></span>
+        <span>Analysis</span>
+      </a>
+
+      <div class="report-crumb">
+        <button class="footer-item report-toggle" id="reportToggle" type="button" aria-expanded="false" aria-controls="reportMenu">
+          <span class="footer-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"/></svg></span>
+          <span>Reports</span>
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+
+        <nav class="report-menu" id="reportMenu" aria-label="تمام رپورٹس">
+          <div class="report-menu-heading">تمام رپورٹس</div>
+          <div class="report-menu-grid">
+            @foreach ($reportItems as $item)
+              <a class="report-link" href="{{ route($item['route'], $client->slug) }}">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  @if ($item['icon'] === 'calendar')
+                    <path d="M6 3v3M18 3v3M4 7h16v14H4zM8 11h3M8 15h8"/>
+                  @elseif ($item['icon'] === 'cash')
+                    <ellipse cx="12" cy="6" rx="8" ry="3"/>
+                    <path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3"/>
+                  @elseif ($item['icon'] === 'sale')
+                    <path d="M4 7h16l-1 13H5L4 7ZM8 7V5a4 4 0 0 1 8 0v2"/>
+                  @elseif ($item['icon'] === 'account')
+                    <circle cx="9" cy="8" r="3.2"/>
+                    <path d="M3 20c.5-4 2.5-6 6-6s5.5 2 6 6M18 7v8M14 11h8"/>
+                  @elseif ($item['icon'] === 'transfer')
+                    <path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4"/>
+                  @elseif ($item['icon'] === 'item')
+                    <path d="M3 7h18l-1.4 13H4.4L3 7ZM8 7V5a4 4 0 0 1 8 0v2"/>
+                  @else
+                    <circle cx="12" cy="12" r="3"/>
+                    <path d="m19.4 15 .1.1 1.1.9-1.5 2.6-1.3-.5a7.7 7.7 0 0 1-1.5.9l-.2 1.4h-3l-.2-1.4a7.7 7.7 0 0 1-1.5-.9l-1.3.5-1.5-2.6 1.1-.9a7.3 7.3 0 0 1 0-1.8l-1.1-.9 1.5-2.6 1.3.5a7.7 7.7 0 0 1 1.5-.9l.2-1.4h3l.2 1.4a7.7 7.7 0 0 1 1.5.9l1.3-.5 1.5 2.6-1.1.9a7.3 7.3 0 0 1 0 1.8Z"/>
+                  @endif
+                </svg>
+                <span>{{ $item['label'] }}</span>
+              </a>
+            @endforeach
           </div>
-        </form>
-        <table class="dbt">
-          <thead><tr><th>نام کھاتہ</th><th>بنام</th><th>جمع</th></tr></thead>
-          <tbody>
-            @forelse($todayEntries??[] as $e)
-            <tr><td>{{ $e->account_name }}</td><td>{{ number_format($e->debit,0) }}</td><td>{{ number_format($e->credit,0) }}</td></tr>
-            @empty
-            <tr><td colspan="3" style="text-align:center;color:#888;font-family:sans-serif;font-size:11px;padding:9px">آج کی کوئی انٹری نہیں</td></tr>
-            @endforelse
-            <tr class="tot"><td>ٹوٹل</td><td>{{ number_format(collect($todayEntries??[])->sum('debit'),0) }}</td><td>{{ number_format(collect($todayEntries??[])->sum('credit'),0) }}</td></tr>
-          </tbody>
-        </table>
+        </nav>
       </div>
-    </div>
+    </footer>
   </div>
+  <div class="notice" id="screenNotice" role="status" aria-live="polite"></div>
 
-</div><!-- /main -->
+  <script>
+    (() => {
+      const dateDisplay = document.getElementById('dashboard-date');
+      const timeDisplay = document.getElementById('dashboard-time');
+      const pakistanTimeZone = 'Asia/Karachi';
 
-<!-- CLOCK -->
-<div id="clkw">
-  <div class="clk">
-    @for($i=0;$i<60;$i++)<div class="ck-tk {{ $i%5==0?'major':'' }}" style="transform:rotate({{ $i*6 }}deg) translateX(-50%)"></div>@endfor
-    <span class="cn" style="top:9%;left:50%">12</span>
-    <span class="cn" style="top:50%;left:91%">3</span>
-    <span class="cn" style="top:91%;left:50%">6</span>
-    <span class="cn" style="top:50%;left:9%">9</span>
-    <div class="hnd h-hr" id="hr"></div>
-    <div class="hnd h-mn" id="mn"></div>
-    <div class="hnd h-sc" id="sc"></div>
-  </div>
-</div>
+      if (dateDisplay && timeDisplay) {
+        const updateDashboardClock = () => {
+          const now = new Date();
+          const timestamp = now.toISOString();
+          dateDisplay.dateTime = timestamp;
+          timeDisplay.dateTime = timestamp;
+          dateDisplay.textContent = new Intl.DateTimeFormat('en-GB', {
+            timeZone: pakistanTimeZone,
+            weekday: 'short',
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          }).format(now);
+          timeDisplay.textContent = new Intl.DateTimeFormat('en-US', {
+            timeZone: pakistanTimeZone,
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: true,
+          }).format(now);
+        };
 
-<!-- AI FLOAT -->
-<div id="aif">
-  <div class="apu"></div>
-  <button class="afb" onclick="toggleAi()" title="AI Assistant">
-    <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z"/></svg>
-  </button>
-</div>
+        updateDashboardClock();
+        window.setInterval(updateDashboardClock, 15000);
+      }
 
-<!-- AI PANEL -->
-<div id="aip">
-  <div class="aph">
-    <span class="title">
-      <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z"/></svg>
-      Mandi AI Assistant
-    </span>
-    <button onclick="toggleAi()">&#x2715;</button>
-  </div>
-  <div class="ams" id="ams">
-    <div class="am bot">السلام علیکم! کھاتہ، بل، یا رپورٹ کے بارے میں پوچھیں۔</div>
-  </div>
-  <div class="ald" id="ald"><span class="ad"></span><span class="ad"></span><span class="ad"></span></div>
-  <div class="air">
-    <input type="text" id="ai-in" placeholder="سوال لکھیں..." onkeydown="if(event.key==='Enter')sendAi()">
-    <button onclick="sendAi()"><svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5"/></svg></button>
-  </div>
-</div>
+      const reportToggle = document.getElementById('reportToggle');
+      const reportMenu = document.getElementById('reportMenu');
+      const themeButton = document.getElementById('themeButton');
+      const screenButton = document.getElementById('screenButton');
+      const screenNotice = document.getElementById('screenNotice');
+      let noticeTimer;
 
-<script>
-(function(){
-  function tick(){
-    const d=new Date(),h=(d.getHours()%12)*30+d.getMinutes()*.5,m=d.getMinutes()*6+d.getSeconds()*.1,s=d.getSeconds()*6;
-    document.getElementById('hr').style.transform=`rotate(${h}deg)`;
-    document.getElementById('mn').style.transform=`rotate(${m}deg)`;
-    document.getElementById('sc').style.transform=`rotate(${s}deg)`;
-  }
-  tick();setInterval(tick,1000);
-})();
-(function(){
-  if({{ $client->ai_api_key ? 'true' : 'false' }})
-    document.getElementById('aif').style.display='block';
-})();
-function toggleAi(){document.getElementById('aip').classList.toggle('open')}
-async function sendAi(){
-  const inp=document.getElementById('ai-in'),msgs=document.getElementById('ams'),ld=document.getElementById('ald'),t=inp.value.trim();
-  if(!t)return;inp.value='';
-  const ub=document.createElement('div');ub.className='am usr';ub.textContent=t;msgs.appendChild(ub);msgs.scrollTop=msgs.scrollHeight;
-  ld.style.display='block';
-  try{
-    const r=await fetch('/{{ $client->slug }}/ai-chat',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':document.querySelector('meta[name=csrf-token]')?.content||''},body:JSON.stringify({message:t})});
-    const data=await r.json();
-    const bb=document.createElement('div');bb.className='am bot';bb.textContent=data.reply||'معذرت، جواب نہیں آیا۔';msgs.appendChild(bb);
-  }catch(e){const eb=document.createElement('div');eb.className='am bot';eb.textContent='خطا: کنکشن نہیں ہوا۔';msgs.appendChild(eb);}
-  finally{ld.style.display='none';msgs.scrollTop=msgs.scrollHeight;}
-}
-</script>
+      function showNotice(message) {
+        screenNotice.textContent = message;
+        screenNotice.classList.add('show');
+        clearTimeout(noticeTimer);
+        noticeTimer = setTimeout(() => screenNotice.classList.remove('show'), 2400);
+      }
+
+      function setReportMenuOpen(isOpen) {
+        reportToggle.setAttribute('aria-expanded', String(isOpen));
+        reportMenu.classList.toggle('open', isOpen);
+      }
+
+      reportToggle.addEventListener('click', () => {
+        setReportMenuOpen(reportToggle.getAttribute('aria-expanded') !== 'true');
+      });
+
+      document.addEventListener('click', (event) => {
+        if (!event.target.closest('.report-crumb')) {
+          setReportMenuOpen(false);
+        }
+      });
+
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && reportToggle.getAttribute('aria-expanded') === 'true') {
+          setReportMenuOpen(false);
+          reportToggle.focus();
+        }
+      });
+
+      themeButton.addEventListener('click', () => {
+        document.body.classList.toggle('light');
+      });
+
+      screenButton.addEventListener('click', async () => {
+        try {
+          if (!document.fullscreenElement) {
+            await document.documentElement.requestFullscreen();
+          } else {
+            await document.exitFullscreen();
+          }
+        } catch {
+          showNotice('فل اسکرین اس براؤزر میں دستیاب نہیں');
+        }
+      });
+    })();
+  </script>
 </body>
 </html>

@@ -15,7 +15,10 @@ return new class extends Migration
             $table->string('name');
             $table->string('email')->unique();
             $table->string('password');
-            $table->enum('role', ['admin', 'deo', 'viewer'])->default('deo');
+            $table->enum('role', ['owner', 'admin', 'manager', 'staff', 'data_entry_operator', 'deo', 'viewer'])
+                ->default('data_entry_operator');
+            $table->string('username', 100)->nullable()->unique();
+            $table->string('avatar_path')->nullable();
             $table->boolean('is_active')->default(true);
             $table->timestamp('last_login_at')->nullable();
             $table->timestamps();

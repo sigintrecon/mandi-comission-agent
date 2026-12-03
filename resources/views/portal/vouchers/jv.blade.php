@@ -1,3 +1,6 @@
+@php
+  $isReadOnlyPortalUser = request()->attributes->get('clientPortalRole') === 'staff';
+@endphp
 <!DOCTYPE html>
 <html lang="ur" dir="rtl">
 <head>
@@ -97,12 +100,12 @@
         <input id="voucher-id" type="hidden" name="voucher_id">
         <input id="debit-account-id" type="hidden" name="debit_account_id">
         <input id="credit-account-id" type="hidden" name="credit_account_id">
-        <div class="field number"><label for="invoice-number">انوائس#</label><input id="invoice-number" name="inv_no" value="{{ $nextInvoiceNumber }}" autocomplete="off" autofocus required></div>
-        <div class="field date"><label for="voucher-date">تاریخ</label><input id="voucher-date" name="voucher_date" type="date" value="{{ $today }}" required></div>
-        <div class="field debit-account"><label for="debit-account-code">نام کھاتہ بنام</label><div class="account-row"><input id="debit-account-code" list="account-options" autocomplete="off" required><input id="debit-account-name" readonly tabindex="-1" aria-label="بنام کھاتے کا نام"></div></div>
-        <div class="field details"><label for="narration">تفصیلات</label><input id="narration" name="narration" maxlength="255"></div>
-        <div class="field amount"><label for="amount">JV بنام Rs</label><input id="amount" name="amount" type="number" min="0.01" step="0.01" required></div>
-        <div class="field credit-account"><label for="credit-account-code">نام جمع کھاتہ</label><div class="account-row"><input id="credit-account-code" list="account-options" autocomplete="off" required><input id="credit-account-name" readonly tabindex="-1" aria-label="جمع کھاتے کا نام"></div></div>
+        <div class="field number"><label for="invoice-number">انوائس#</label><input id="invoice-number" name="inv_no" value="{{ $nextInvoiceNumber }}" autocomplete="off" autofocus required @disabled($isReadOnlyPortalUser)></div>
+        <div class="field date"><label for="voucher-date">تاریخ</label><input id="voucher-date" name="voucher_date" type="date" value="{{ $today }}" required @disabled($isReadOnlyPortalUser)></div>
+        <div class="field debit-account"><label for="debit-account-code">نام کھاتہ بنام</label><div class="account-row"><input id="debit-account-code" list="account-options" autocomplete="off" required @disabled($isReadOnlyPortalUser)><input id="debit-account-name" readonly tabindex="-1" aria-label="بنام کھاتے کا نام"></div></div>
+        <div class="field details"><label for="narration">تفصیلات</label><input id="narration" name="narration" maxlength="255" @disabled($isReadOnlyPortalUser)></div>
+        <div class="field amount"><label for="amount">JV بنام Rs</label><input id="amount" name="amount" type="number" min="0.01" step="0.01" required @disabled($isReadOnlyPortalUser)></div>
+        <div class="field credit-account"><label for="credit-account-code">نام جمع کھاتہ</label><div class="account-row"><input id="credit-account-code" list="account-options" autocomplete="off" required @disabled($isReadOnlyPortalUser)><input id="credit-account-name" readonly tabindex="-1" aria-label="جمع کھاتے کا نام"></div></div>
         <div class="field balance"><label for="previous-balance">سابقہ رقم</label><input id="previous-balance" readonly value="—"></div>
         <datalist id="account-options">
           @foreach ($accounts as $account)
@@ -110,8 +113,8 @@
           @endforeach
         </datalist>
         <div class="form-actions">
-          <button id="save-button" class="save" type="submit">محفوظ کریں</button>
-          <button id="delete-button" class="delete" type="button" hidden>حذف کریں</button>
+          @unless($isReadOnlyPortalUser)<button id="save-button" class="save" type="submit">محفوظ کریں</button>@endunless
+          <button id="delete-button" class="delete" type="button" hidden @disabled($isReadOnlyPortalUser)>حذف کریں</button>
           <span id="status" class="status" role="status"></span>
         </div>
         <div class="balances">
@@ -127,7 +130,7 @@
           <div class="table-title">بنام رقم</div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>انوائس#</th><th>تاریخ</th><th>نام کھاتہ بنام</th><th>تفصیلات</th><th>JV رقم</th><th>نام جمع کھاتہ</th><th>عمل</th></tr></thead>
+              <thead><tr><th>انوائس#</th><th>تاریخ</th><th>نام کھاتہ بنام</th><th>تفصیلات</th><th>JV رقم</th><th>نام جمع کھاتہ</th>@unless($isReadOnlyPortalUser)<th>عمل</th>@endunless</tr></thead>
               <tbody>
                 @forelse ($todayVouchers as $voucher)
                   <tr>
@@ -137,13 +140,13 @@
                     <td>{{ $voucher->narration }}</td>
                     <td>{{ number_format((float) $voucher->amount, 2) }}</td>
                     <td>{{ $voucher->credit_name }} ({{ $voucher->credit_code }})</td>
-                    <td><form method="POST" action="{{ route('client.portal.vouchers.jv.destroy', ['slug' => $client->slug, 'voucher' => $voucher->id]) }}" onsubmit="return confirm('کیا آپ یہ JV واؤچر حذف کرنا چاہتے ہیں؟')">@csrf @method('DELETE')<button class="delete" type="submit">حذف</button></form></td>
+                    @unless($isReadOnlyPortalUser)<td><form method="POST" action="{{ route('client.portal.vouchers.jv.destroy', ['slug' => $client->slug, 'voucher' => $voucher->id]) }}" onsubmit="return confirm('کیا آپ یہ JV واؤچر حذف کرنا چاہتے ہیں؟')">@csrf @method('DELETE')<button class="delete" type="submit">حذف</button></form></td>@endunless
                   </tr>
                 @empty
-                  <tr><td class="empty" colspan="7">آج کوئی JV انٹری موجود نہیں۔</td></tr>
+                  <tr><td class="empty" colspan="{{ $isReadOnlyPortalUser ? 6 : 7 }}">آج کوئی JV انٹری موجود نہیں۔</td></tr>
                 @endforelse
               </tbody>
-              <tfoot><tr><td colspan="4">آج کا کل</td><td>{{ number_format($todayTotal, 2) }}</td><td colspan="2"></td></tr></tfoot>
+              <tfoot><tr><td colspan="4">آج کا کل</td><td>{{ number_format($todayTotal, 2) }}</td><td colspan="{{ $isReadOnlyPortalUser ? 1 : 2 }}"></td></tr></tfoot>
             </table>
           </div>
         </section>

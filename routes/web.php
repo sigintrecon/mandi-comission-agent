@@ -12,6 +12,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\UserController;
 use App\Http\Middleware\AuthenticateClientPortal;
 use App\Http\Middleware\CheckRole;
+use App\Http\Middleware\EnsureClientPortalWriteAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
@@ -85,9 +86,12 @@ Route::middleware('auth')->group(function () {
 
 // Client Portal Routes (MUST BE AT THE VERY END)
 Route::get('/{slug}', [ClientPortalController::class, 'showLogin'])->name('client.portal.login');
-Route::post('/{slug}/login', [ClientPortalController::class, 'authenticate']);
+Route::post('/{slug}/login', [ClientPortalController::class, 'authenticate'])->middleware('throttle:10,1');
 Route::prefix('{slug}')
-    ->middleware(AuthenticateClientPortal::class)
+    ->middleware([
+        AuthenticateClientPortal::class,
+        EnsureClientPortalWriteAccess::class,
+    ])
     ->name('client.portal.')
     ->group(function () {
         Route::get('/dashboard', [ClientPortalController::class, 'dashboard'])->name('dashboard');
@@ -176,8 +180,19 @@ Route::prefix('{slug}')
         Route::get('/settings', [ClientPortalController::class, 'page'])
             ->defaults('page', 'settings')->name('settings');
         Route::post('/settings', [ClientPortalController::class, 'updateSettings'])->name('settings.update');
-        Route::get('/ai-settings', [ClientPortalController::class, 'page'])
-            ->defaults('page', 'ai-settings')->name('ai-settings');
-        Route::post('/ai-settings', [ClientPortalController::class, 'updateAiSettings'])->name('ai-settings.update');
+        Route::put('/profile', [ClientPortalController::class, 'updateOwnProfile'])->name('profile.update');
+        Route::post('/settings/users', [ClientPortalController::class, 'storeClientUser'])->name('users.store');
+        Route::put('/settings/users/{user}', [ClientPortalController::class, 'updateClientUser'])
+            ->whereNumber('user')->name('users.update');
+        Route::patch('/settings/users/{user}/status', [ClientPortalController::class, 'updateClientUserStatus'])
+            ->whereNumber('user')->name('users.status');
+        Route::delete('/settings/users/{user}', [ClientPortalController::class, 'destroyClientUser'])
+            ->whereNumber('user')->name('users.destroy');
+        Route::post('/settings/ai/test', [ClientPortalController::class, 'testAiConnection'])->name('settings.ai-test');
+        Route::get('/analysis', [ClientPortalController::class, 'page'])
+            ->defaults('page', 'analysis')->name('analysis');
+        Route::get('/ai-settings', fn (string $slug) => redirect()->route('client.portal.settings', ['slug' => $slug]))
+            ->name('ai-settings');
+        Route::post('/ai-settings', [ClientPortalController::class, 'updateSettings'])->name('ai-settings.update');
         Route::post('/ai-chat', [ClientPortalController::class, 'chat'])->name('ai-chat');
     });

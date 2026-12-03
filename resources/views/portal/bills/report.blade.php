@@ -1,3 +1,6 @@
+@php
+  $isReadOnlyPortalUser = request()->attributes->get('clientPortalRole') === 'staff';
+@endphp
 <!DOCTYPE html>
 <html lang="ur" dir="rtl">
 <head>
@@ -18,6 +21,7 @@
     .header-title h1{margin:0;color:#fff;font-size:20px;line-height:1.6}
     .header-client{min-width:150px;padding-inline-start:18px;border-inline-start:1px solid #ffffff38}
     .header-client strong{display:block;color:#fff;font-size:14px}
+    .header-contacts{display:flex;flex-wrap:wrap;gap:4px 14px;padding:8px 20px;background:#fff;color:#405046;font-size:13px}
     main{max-width:1600px;margin:20px auto;padding:0 16px}
     .card{background:#fff;border:1px solid var(--line);border-radius:6px;padding:14px;margin-bottom:14px}
     .filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end}
@@ -71,6 +75,13 @@
     <div class="header-client"><span>کاروبار</span><strong>{{ $client->name }}</strong></div>
   </div>
 </header>
+@if($firmReportContacts->isNotEmpty())
+  <div class="header-contacts" aria-label="Company contacts">
+    @foreach($firmReportContacts as $contact)
+      <span>{{ $contact['name'] }}: {{ $contact['phone'] }}</span>
+    @endforeach
+  </div>
+@endif
 <main>
   <section class="card">
     @php
@@ -137,11 +148,13 @@
                   <div class="invoice-cell">
                     <input type="checkbox" name="ids[]" form="selectedPrintForm" value="{{ $bill->id }}" aria-label="انوائس {{ $bill->inv_no }} منتخب کریں">
                     <span class="invoice-number">{{ $bill->inv_no }}/{{ $bill->bill_date }}</span>
-                    <a class="button open-bill" href="{{ route('client.portal.bills.sale', ['slug' => $client->slug, 'search' => $bill->inv_no, 'edit' => $bill->id]) }}">ترمیم</a>
+                    <a class="button open-bill" href="{{ route('client.portal.bills.sale', ['slug' => $client->slug, 'search' => $bill->inv_no, 'edit' => $bill->id]) }}">{{ $isReadOnlyPortalUser ? 'دیکھیں' : 'ترمیم' }}</a>
+                    @if(!$isReadOnlyPortalUser)
                     <form method="POST" action="{{ route('client.portal.bills.destroy', ['slug' => $client->slug, 'bill' => $bill->id]) }}" onsubmit="return confirm('کیا آپ یہ بل حذف کرنا چاہتے ہیں؟')">
                       @csrf
                       <button type="submit" class="open-bill" style="background:#b42318">حذف</button>
                     </form>
+                    @endif
                   </div>
                 </td>
                 <td class="date-name">
@@ -205,13 +218,15 @@
             @if($bill->vehicle_no)<span>گاڑی: {{ $bill->vehicle_no }}</span>@endif
             @if($bill->container_no)<span>کنٹینر: {{ $bill->container_no }}</span>@endif
             @if($bill->bill_type === 1)
-              <a class="button" href="{{ route('client.portal.bills.sale', ['slug' => $client->slug, 'search' => $bill->inv_no, 'edit' => $bill->id]) }}">ترمیم</a>
+              <a class="button" href="{{ route('client.portal.bills.sale', ['slug' => $client->slug, 'search' => $bill->inv_no, 'edit' => $bill->id]) }}">{{ $isReadOnlyPortalUser ? 'دیکھیں' : 'ترمیم' }}</a>
             @endif
             <a class="button" href="{{ route('client.portal.bills.print', ['slug' => $client->slug, 'ids' => [$bill->id]]) }}">پرنٹ</a>
+            @if(!$isReadOnlyPortalUser)
             <form method="POST" action="{{ route('client.portal.bills.destroy', ['slug' => $client->slug, 'bill' => $bill->id]) }}" style="display:inline" onsubmit="return confirm('کیا آپ یہ بل حذف کرنا چاہتے ہیں؟')">
               @csrf
               <button type="submit" style="background:#b42318">حذف</button>
             </form>
+            @endif
           </div>
           <div class="bill-lines table-wrap">
             <table>

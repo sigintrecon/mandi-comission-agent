@@ -1,3 +1,6 @@
+@php
+  $isReadOnlyPortalUser = request()->attributes->get('clientPortalRole') === 'staff';
+@endphp
 <!DOCTYPE html>
 <html lang="ur" dir="rtl">
 <head>
@@ -104,6 +107,7 @@ tr:hover td{background:#138496}
     <div class="errors"><ul>@foreach($errors->all() as $e)<li>{{ $e }}</li>@endforeach</ul></div>
   @endif
 
+  @if(!$isReadOnlyPortalUser)
   <div class="fcard">
     <fieldset style="border:none">
       <legend>نیو جنس</legend>
@@ -149,6 +153,7 @@ tr:hover td{background:#138496}
       </form>
     </fieldset>
   </div>
+  @endif
 
   <div class="search-box">
     <input type="search" id="searchInput" placeholder="جنس تلاش کریں (نام انگلش یا اردو)...">
@@ -180,12 +185,14 @@ tr:hover td{background:#138496}
           <td>{{ $item->default_munshiana_rate }}</td>
           <td>{{ $item->default_lagana }}</td>
           <td>
+            @if(!$isReadOnlyPortalUser)
             <form method="POST" action="{{ route('client.portal.items.destroy', ['slug' => $client->slug, 'item' => $item->id]) }}" onsubmit="return confirm('کیا آپ واقعی یہ جنس حذف کرنا چاہتے ہیں؟')">
               @csrf @method('DELETE')
               <button type="submit" class="btn-del" title="حذف">
                 <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 6h18m-2 0-.867 14.142A2 2 0 0116.138 22H7.862a2 2 0 01-1.995-1.858L5 6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2m-7 4v7m6-7v7"/></svg>
               </button>
             </form>
+            @endif
           </td>
         </tr>
         @endforeach
@@ -250,15 +257,15 @@ async function lookupItem() {
   showStatus('پرانی جنس مل گئی؛ محفوظ کرنے پر اپ ڈیٹ ہوگی۔');
 }
 
-itemCode.addEventListener('input', function() {
+itemCode?.addEventListener('input', function() {
   clearTimeout(lookupTimer);
   if (loadedCode !== this.value.trim()) { loadedCode = null; checkedCode = null; clearFields(); showStatus(''); }
   lookupTimer = setTimeout(lookupItem, 350);
 });
-itemCode.addEventListener('blur', function() { clearTimeout(lookupTimer); lookupItem(); });
+itemCode?.addEventListener('blur', function() { clearTimeout(lookupTimer); lookupItem(); });
 
 // Enter key navigation
-itemForm.addEventListener('keydown', function(e) {
+itemForm?.addEventListener('keydown', function(e) {
   if (e.key !== 'Enter' || e.isComposing || e.target.matches('button[type="submit"]')) return;
   e.preventDefault();
   if (e.target === itemCode) { lookupItem(); }

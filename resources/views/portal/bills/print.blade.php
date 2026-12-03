@@ -103,9 +103,10 @@
           ];
         @endphp
         <header class="company-header">
-          @if($firmPhones->isNotEmpty())
+          @if($firmPhones->isNotEmpty() || $firmContacts->isNotEmpty())
             <div class="contact-row">
               @foreach($firmPhones as $phone)<span>{{ $phone }}</span>@endforeach
+              @foreach($firmContacts as $contact)<span>@if(filled($contact['name'] ?? null)){{ $contact['name'] }}: @endif{{ $contact['phone'] }}</span>@endforeach
             </div>
           @endif
           <h1 class="company-name">{{ $firmName }}</h1>

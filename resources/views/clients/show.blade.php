@@ -166,13 +166,15 @@
             <h3 class="text-2xl font-bold text-white mb-6">Change Password</h3>
             <form method="POST" action="{{ route('clients.change-password', $client) }}" class="space-y-4">
                 @csrf
-                <div>
+                <div class="relative">
                     <label class="block text-purple-200 text-sm mb-1">New Password</label>
-                    <input type="password" name="new_password" required class="w-full bg-gray-800/50 text-white border border-purple-500/30 rounded-lg px-4 py-2.5 outline-none focus:border-purple-500">
+                    <input type="password" name="new_password" required class="w-full bg-gray-800/50 text-white border border-purple-500/30 rounded-lg px-4 py-2.5 pr-12 outline-none focus:border-purple-500">
+                    <button type="button" class="absolute right-3 top-7 grid h-8 w-8 place-items-center text-purple-300 hover:text-white" data-password-toggle aria-label="Show password" title="Show password"><svg data-password-eye-open class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><svg data-password-eye-closed class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" aria-hidden="true" hidden><path stroke-linecap="round" stroke-linejoin="round" d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a16 16 0 0 1-3.1 3.9M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7a10 10 0 0 0 4-.8"/></svg></button>
                 </div>
-                <div>
+                <div class="relative">
                     <label class="block text-purple-200 text-sm mb-1">Confirm Password</label>
-                    <input type="password" name="new_password_confirmation" required class="w-full bg-gray-800/50 text-white border border-purple-500/30 rounded-lg px-4 py-2.5 outline-none focus:border-purple-500">
+                    <input type="password" name="new_password_confirmation" required class="w-full bg-gray-800/50 text-white border border-purple-500/30 rounded-lg px-4 py-2.5 pr-12 outline-none focus:border-purple-500">
+                    <button type="button" class="absolute right-3 top-7 grid h-8 w-8 place-items-center text-purple-300 hover:text-white" data-password-toggle aria-label="Show password" title="Show password"><svg data-password-eye-open class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><svg data-password-eye-closed class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" aria-hidden="true" hidden><path stroke-linecap="round" stroke-linejoin="round" d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a16 16 0 0 1-3.1 3.9M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7a10 10 0 0 0 4-.8"/></svg></button>
                 </div>
                 <button type="submit" class="w-full bg-gradient-to-r from-purple-600 to-fuchsia-600 text-white font-bold py-3 rounded-lg transition-all mt-4">Change Password</button>
             </form>
@@ -186,6 +188,21 @@
         function closePasswordModal() {
             document.getElementById('passwordModal').classList.add('hidden');
         }
+        document.querySelectorAll('[data-password-toggle]').forEach((button) => {
+            button.addEventListener('click', () => {
+                const input = button.parentElement.querySelector('input[type="password"], input[type="text"]');
+                if (!input) {
+                    return;
+                }
+
+                const isVisible = input.type === 'text';
+                input.type = isVisible ? 'password' : 'text';
+                button.querySelector('[data-password-eye-open]').hidden = !isVisible;
+                button.querySelector('[data-password-eye-closed]').hidden = isVisible;
+                button.setAttribute('aria-label', isVisible ? 'Show password' : 'Hide password');
+                button.title = isVisible ? 'Show password' : 'Hide password';
+            });
+        });
     </script>
 </body>
 </html>

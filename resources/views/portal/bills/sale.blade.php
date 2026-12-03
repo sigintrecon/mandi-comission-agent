@@ -1,3 +1,6 @@
+@php
+  $isReadOnlyPortalUser = request()->attributes->get('clientPortalRole') === 'staff';
+@endphp
 <!DOCTYPE html>
 <html lang="ur" dir="rtl">
 <head>
@@ -36,6 +39,7 @@ body{font-family:'Noto Nastaliq Urdu',serif;background:#b8daff;height:100vh;disp
 .errors{margin:2px 4px;padding:3px 8px;font-size:13px}
 .sale-caption{height:22px;padding:0 4px;font-size:12px;line-height:22px;color:#222}
 #billForm{display:flex;flex-direction:column;gap:0}
+#billForm fieldset{min-width:0;margin:0;padding:0;border:0}
 .hcard{background:transparent;border:0;min-width:0;padding:0 3px 3px;margin:0}
 .frow{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:0 2px;align-items:end}
 .fg{display:flex;min-width:0;flex-direction:column;gap:0}
@@ -189,6 +193,7 @@ tr:hover td{background:#138496}
 
     <form method="POST" action="{{ route('client.portal.bills.sale.store', $client->slug) }}" id="billForm">
       @csrf
+      <fieldset @disabled($isReadOnlyPortalUser)>
       <input type="hidden" name="bill_id" id="bill_id" value="{{ $editableBill->id ?? '' }}">
 
       <div class="hcard">
@@ -382,6 +387,7 @@ tr:hover td{background:#138496}
         </div>
       </div>
 
+      </fieldset>
     </form>{{-- end form --}}
 
     <div class="bill-list-toolbar">
@@ -415,11 +421,13 @@ tr:hover td{background:#138496}
               <td>{{ $b->bill_date }}</td>
               <td>{{ $b->inv_no }}</td>
               <td>
-                <a class="btn-edit-bill" href="{{ route('client.portal.bills.sale', ['slug' => $client->slug, 'search' => $b->inv_no, 'edit' => $b->id]) }}">ترمیم</a>
+                <a class="btn-edit-bill" href="{{ route('client.portal.bills.sale', ['slug' => $client->slug, 'search' => $b->inv_no, 'edit' => $b->id]) }}">{{ $isReadOnlyPortalUser ? 'دیکھیں' : 'ترمیم' }}</a>
+                @if(!$isReadOnlyPortalUser)
                 <form method="POST" action="{{ route('client.portal.bills.destroy', ['slug' => $client->slug, 'bill' => $b->id]) }}" style="display:inline" onsubmit="return confirm('کیا آپ یہ بل حذف کرنا چاہتے ہیں؟')">
                   @csrf
                   <button type="submit" class="btn-edit-bill" style="background:#b42318">حذف</button>
                 </form>
+                @endif
               </td>
               <td><input type="checkbox" class="recent-bill-select" name="ids[]" form="printBillsForm" value="{{ $b->id }}" aria-label="بل منتخب کریں"></td>
             </tr>

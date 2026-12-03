@@ -6,9 +6,12 @@ use App\Models\Client;
 use App\Services\ClientPortalDatabase;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as ClientRequest;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class ClientPortalRoutesTest extends TestCase
@@ -34,7 +37,15 @@ class ClientPortalRoutesTest extends TestCase
 
     public function test_dashboard_renders_with_registered_portal_links(): void
     {
-        $client = $this->createActiveClient();
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        app(ClientPortalDatabase::class)->connection($client);
+        Schema::connection('client_portal')->create('settings', function ($table): void {
+            $table->id();
+            $table->string('key')->unique();
+            $table->text('value')->nullable();
+            $table->timestamps();
+        });
 
         $response = $this->withSession([
             'client_portal_auth' => [
@@ -50,7 +61,1262 @@ class ClientPortalRoutesTest extends TestCase
             ->assertDontSee('خرید بل')
             ->assertDontSee('کسٹمر خرید')
             ->assertSee(route('client.portal.reports.dailybook', ['slug' => $client->slug]))
-            ->assertSee(route('client.portal.ai-settings', ['slug' => $client->slug]));
+            ->assertSee(route('client.portal.settings', ['slug' => $client->slug]))
+            ->assertSee(route('client.portal.analysis', ['slug' => $client->slug]))
+            ->assertSee('My Profile')
+            ->assertSee('id="dashboard-date"', false)
+            ->assertSee('id="dashboard-time"', false)
+            ->assertDontSee('PAKISTAN TIME (PKT)')
+            ->assertDontSee('AI Settings');
+    }
+
+    public function test_settings_page_includes_ai_settings_and_analysis_page_is_a_placeholder(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        $this->createTenantAccountTables($client);
+        $session = [
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+            ],
+        ];
+
+        $this->withSession($session)
+            ->get(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'ai']))
+            ->assertOk()
+            ->assertSee('AI Provider')
+            ->assertSee('API Key')
+            ->assertSee('Privacy Mode')
+            ->assertSee('Enable AI Agent')
+            ->assertSee('settings-layout', false)
+            ->assertSee('settings-sidebar', false)
+            ->assertSee('settings-content', false)
+            ->assertSee('settings-section-icon', false)
+            ->assertSee('Company Profile')
+            ->assertSee('Accounting Roles')
+            ->assertSee('Backup & Restore')
+            ->assertSee('Health Check')
+            ->assertDontSee('Master Lists')
+            ->assertDontSee('Rounding')
+            ->assertDontSee('Numbering')
+            ->assertDontSee('ڈیش بورڈ');
+
+        $this->withSession($session)
+            ->get(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'profile']))
+            ->assertOk()
+            ->assertSee('Contact Persons')
+            ->assertSee('Contact Name')
+            ->assertSee('Phone Number')
+            ->assertSee('Show on bills')
+            ->assertSee('Show on reports')
+            ->assertDontSee('Secondary Phone')
+            ->assertDontSee('Additional Phone')
+            ->assertDontSee('Bill Header Text')
+            ->assertDontSee('Bill Footer Text');
+
+        $this->withSession($session)
+            ->get(route('client.portal.analysis', ['slug' => $client->slug]))
+            ->assertOk()
+            ->assertSee('تجزیاتی صفحہ')
+            ->assertSee('فروخت شدہ مال، اگراہی، منافع و نقصان اور انوینٹری')
+            ->assertDontSee('AI Provider');
+
+        $this->withSession($session)
+            ->get(route('client.portal.ai-settings', ['slug' => $client->slug]))
+            ->assertRedirect(route('client.portal.settings', ['slug' => $client->slug]));
+    }
+
+    public function test_users_security_shows_user_counts_and_opens_creation_form_inline(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        $this->createTenantAccountTables($client);
+        $database = DB::connection('client_portal');
+        $database->table('client_users')->insert([
+            [
+                'name' => 'Workspace Admin',
+                'email' => 'admin@example.com',
+                'username' => 'workspaceadmin',
+                'password' => Hash::make('SecurePass123'),
+                'role' => 'admin',
+                'is_active' => true,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'name' => 'Inactive Manager',
+                'email' => 'inactive@example.com',
+                'username' => 'inactivemanager',
+                'password' => Hash::make('SecurePass123'),
+                'role' => 'manager',
+                'is_active' => false,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        ]);
+        $ownerSession = [
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+            ],
+        ];
+
+        $this->withSession($ownerSession)
+            ->get(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'users_security']))
+            ->assertOk()
+            ->assertSee('Active Users: 2')
+            ->assertSee('Deactivated Users: 1')
+            ->assertSee('Admin Users: 1')
+            ->assertSee('Workspace Users')
+            ->assertSee('Create User')
+            ->assertDontSee('User Directory')
+            ->assertSee('data-user-form-open="create"', false)
+            ->assertSee('settings-user-form-panel', false)
+            ->assertSee('aria-hidden="true"', false)
+            ->assertSee('name="password"', false)
+            ->assertSee('data-password-toggle', false)
+            ->assertSee('.settings-password-toggle[data-password-visible="true"] [data-password-eye-open]{display:none!important}', false)
+            ->assertSee('::-ms-reveal', false)
+            ->assertSee('data-edit-user', false)
+            ->assertSee('Edit My Profile')
+            ->assertSee('data-user-mode="self"', false);
+
+        $this->withSession($ownerSession)
+            ->get(route('client.portal.settings', [
+                'slug' => $client->slug,
+                'section' => 'users_security',
+                'create_user' => 1,
+            ]))
+            ->assertOk()
+            ->assertSee('Workspace Users')
+            ->assertSee('settings-user-form-panel', false)
+            ->assertSee('width:min(50vw,760px)', false)
+            ->assertSee('data-user-form-open="create"', false)
+            ->assertSee('settings-user-table', false)
+            ->assertSee('name="password"', false)
+            ->assertSee('name="password_confirmation"', false);
+    }
+
+    public function test_user_creation_validation_errors_render_inside_the_reopened_drawer(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        $this->createTenantAccountTables($client);
+        $session = [
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+            ],
+        ];
+        $settingsUrl = route('client.portal.settings', ['slug' => $client->slug, 'section' => 'users_security']);
+
+        $this->followingRedirects()
+            ->withSession($session)
+            ->from($settingsUrl)
+            ->post(route('client.portal.users.store', ['slug' => $client->slug]), [
+                'name' => 'New User',
+                'email' => 'new-user@example.com',
+                'username' => 'newuser',
+                'role' => 'data_entry_operator',
+                'password' => 'short',
+                'password_confirmation' => 'short',
+                'user_form_mode' => 'create',
+                'user_form_target_id' => '',
+            ])
+            ->assertOk()
+            ->assertSee('data-initial-mode="create"', false)
+            ->assertSee('class="settings-form-errors" role="alert"', false)
+            ->assertSee('The password field must be at least 12 characters.', false)
+            ->assertDontSee('<div class="errors">', false);
+    }
+
+    public function test_health_check_tabs_keep_all_settings_activity_in_the_audit_log(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        $this->createTenantAccountTables($client);
+        $database = DB::connection('client_portal');
+        $auditEntries = [];
+
+        for ($entryNumber = 1; $entryNumber <= 6; $entryNumber++) {
+            $auditEntries[] = [
+                'key' => 'settings_audit_test_'.$entryNumber,
+                'value' => json_encode([
+                    'section' => 'regional',
+                    'actor' => 'Owner Audit '.$entryNumber,
+                    'changed_at' => '2026-12-03T12:00:0'.$entryNumber.'+00:00',
+                    'ip_address' => '127.0.0.1',
+                    'old_values' => ['language' => 'en'],
+                    'new_values' => ['language' => 'ur', 'activity_number' => $entryNumber],
+                ], JSON_THROW_ON_ERROR),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ];
+        }
+
+        $database->table('settings')->insert($auditEntries);
+        $session = [
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+            ],
+        ];
+
+        $this->withSession($session)
+            ->get(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'health']))
+            ->assertOk()
+            ->assertSee('System Health')
+            ->assertSee('Audit Log')
+            ->assertDontSee('Owner Audit 1')
+            ->assertDontSee('Recent Settings Changes');
+
+        $this->withSession($session)
+            ->get(route('client.portal.settings', [
+                'slug' => $client->slug,
+                'section' => 'health',
+                'health_tab' => 'audit',
+            ]))
+            ->assertOk()
+            ->assertSee('Audit Log')
+            ->assertSee('Owner Audit 1')
+            ->assertSee('Owner Audit 6')
+            ->assertSee('Activity Number')
+            ->assertSee('Language')
+            ->assertSee('settings-audit-arrow', false)
+            ->assertDontSee('<code', false)
+            ->assertDontSee('System Health</h3>')
+            ->assertDontSee('Recent Settings Changes');
+
+        $this->withSession($session)
+            ->get(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'profile']))
+            ->assertOk()
+            ->assertDontSee('Recent Settings Changes')
+            ->assertDontSee('Owner Audit 1');
+    }
+
+    public function test_settings_removes_charge_heads_and_replaces_bill_defaults_with_bill_design(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        $this->createTenantAccountTables($client);
+        $session = [
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+            ],
+        ];
+
+        $this->withSession($session)
+            ->get(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'bill_design']))
+            ->assertOk()
+            ->assertSee('Bill Design')
+            ->assertSee('Coming soon')
+            ->assertDontSee('Bill Defaults')
+            ->assertDontSee('Charge Heads')
+            ->assertDontSee('Manage your business preferences, accounting rules, security, and integrations.')
+            ->assertDontSee('Client Admin');
+
+        $this->withSession($session)
+            ->get(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'charge_heads']))
+            ->assertNotFound();
+    }
+
+    public function test_owner_can_create_edit_and_login_as_a_tenant_user(): void
+    {
+        Storage::fake('public');
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        $this->createTenantAccountTables($client);
+        $ownerSession = [
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+            ],
+        ];
+
+        $this->withSession($ownerSession)
+            ->post(route('client.portal.users.store', ['slug' => $client->slug]), [
+                'name' => 'Ali Khan',
+                'email' => 'ali@example.com',
+                'username' => 'alikhan',
+                'role' => 'data_entry_operator',
+                'password' => 'SecurePass123',
+                'password_confirmation' => 'SecurePass123',
+                'avatar' => UploadedFile::fake()->createWithContent(
+                    'avatar.png',
+                    base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/bXcAAAAASUVORK5CYII='),
+                ),
+            ])
+            ->assertRedirect(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'users_security']));
+
+        $user = DB::connection('client_portal')->table('client_users')->where('username', 'alikhan')->first();
+        $this->assertNotNull($user);
+        $this->assertTrue(Hash::check('SecurePass123', $user->password));
+        $this->assertSame('data_entry_operator', $user->role);
+        $this->assertNotNull($user->avatar_path);
+        Storage::disk('public')->assertExists($user->avatar_path);
+
+        $this->post('/'.$client->slug.'/login', [
+            'login' => 'ALIKHAN',
+            'password' => 'SecurePass123',
+        ])->assertRedirect(route('client.portal.dashboard', ['slug' => $client->slug]));
+
+        $this->get(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'users_security']))
+            ->assertRedirect(route('client.portal.settings', [
+                'slug' => $client->slug,
+                'section' => 'users_security',
+                'profile' => 1,
+            ]));
+
+        $this->get(route('client.portal.settings', [
+            'slug' => $client->slug,
+            'section' => 'users_security',
+            'create_user' => 1,
+        ]))
+            ->assertRedirect(route('client.portal.settings', [
+                'slug' => $client->slug,
+                'section' => 'users_security',
+                'profile' => 1,
+            ]));
+
+        $this->get(route('client.portal.settings', [
+            'slug' => $client->slug,
+            'section' => 'users_security',
+            'profile' => 1,
+        ]))
+            ->assertOk()
+            ->assertSee('My Profile')
+            ->assertSee('Profile Picture')
+            ->assertSee('own-profile-avatar-preview', false)
+            ->assertSee('name="name"', false)
+            ->assertDontSee('<input name="email"', false)
+            ->assertDontSee('<input name="role"', false)
+            ->assertDontSee('Owner User', false)
+            ->assertDontSee('Workspace Users')
+            ->assertDontSee('<aside class="settings-sidebar"', false);
+
+        $this->put(route('client.portal.profile.update', ['slug' => $client->slug]), [
+            'name' => 'Ali Profile',
+            'email' => 'attacker@example.com',
+            'role' => 'admin',
+        ])->assertRedirect(route('client.portal.settings', [
+            'slug' => $client->slug,
+            'section' => 'users_security',
+            'profile' => 1,
+        ]));
+
+        $this->assertDatabaseHas('client_users', [
+            'id' => $user->id,
+            'name' => 'Ali Profile',
+            'email' => 'ali@example.com',
+            'role' => 'data_entry_operator',
+        ], 'client_portal');
+
+        $staffSession = [
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+                'client_user_id' => $user->id,
+            ],
+        ];
+        $this->withSession($staffSession)
+            ->put(route('client.portal.profile.update', ['slug' => $client->slug]), [
+                'name' => 'Ali Profile',
+                'password' => 'UnauthorizedReset123',
+                'password_confirmation' => 'UnauthorizedReset123',
+            ])
+            ->assertSessionHasErrors('password');
+        $this->assertTrue(Hash::check('SecurePass123', DB::connection('client_portal')->table('client_users')->where('id', $user->id)->value('password')));
+
+        $this->withSession($ownerSession)
+            ->put(route('client.portal.users.update', ['slug' => $client->slug, 'user' => $user->id]), [
+                'name' => 'Ali Raza',
+                'email' => 'ali.raza@example.com',
+                'username' => 'aliraza',
+                'role' => 'manager',
+                'password' => 'UpdatedPass123',
+                'password_confirmation' => 'UpdatedPass123',
+            ])
+            ->assertRedirect(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'users_security']));
+
+        $this->assertTrue(Hash::check('UpdatedPass123', DB::connection('client_portal')->table('client_users')->where('id', $user->id)->value('password')));
+        $this->assertDatabaseHas('client_users', [
+            'id' => $user->id,
+            'name' => 'Ali Raza',
+            'email' => 'ali.raza@example.com',
+            'username' => 'aliraza',
+            'role' => 'manager',
+        ], 'client_portal');
+
+        $this->withSession($ownerSession)
+            ->patch(route('client.portal.users.status', ['slug' => $client->slug, 'user' => $user->id]), [
+                'is_active' => false,
+            ])
+            ->assertRedirect(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'users_security']));
+
+        $this->withSession([
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+                'client_user_id' => $user->id,
+            ],
+        ])->get(route('client.portal.dashboard', ['slug' => $client->slug]))
+            ->assertRedirect(route('client.portal.login', ['slug' => $client->slug]));
+
+        $this->withSession($ownerSession)
+            ->delete(route('client.portal.users.destroy', ['slug' => $client->slug, 'user' => $user->id]))
+            ->assertRedirect(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'users_security']));
+        Storage::disk('public')->assertMissing($user->avatar_path);
+    }
+
+    public function test_non_admin_users_only_see_and_update_their_own_profile_in_settings(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        $this->createTenantAccountTables($client);
+        $database = DB::connection('client_portal');
+        $database->table('client_users')->insert([
+            'name' => 'Separate Tenant Owner',
+            'email' => 'separate-owner@example.com',
+            'username' => 'separateowner',
+            'password' => Hash::make('SecurePass123'),
+            'role' => 'owner',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $operatorId = $database->table('client_users')->insertGetId([
+            'name' => 'Workspace Operator',
+            'email' => 'operator@example.com',
+            'username' => 'workspaceoperator',
+            'password' => Hash::make('SecurePass123'),
+            'role' => 'data_entry_operator',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $operatorSession = [
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+                'client_user_id' => $operatorId,
+            ],
+        ];
+        $profileUrl = route('client.portal.settings', [
+            'slug' => $client->slug,
+            'section' => 'users_security',
+            'profile' => 1,
+        ]);
+
+        $this->followingRedirects()
+            ->withSession($operatorSession)
+            ->get(route('client.portal.settings', ['slug' => $client->slug]))
+            ->assertOk()
+            ->assertSee('My Profile')
+            ->assertSee('Workspace Operator')
+            ->assertSee('name="name"', false)
+            ->assertSee('name="avatar"', false)
+            ->assertDontSee('Separate Tenant Owner')
+            ->assertDontSee('Workspace Users')
+            ->assertDontSee('<aside class="settings-sidebar"', false)
+            ->assertDontSee('<input name="password"', false)
+            ->assertDontSee('<input name="email"', false)
+            ->assertDontSee('<input name="role"', false);
+
+        $this->withSession($operatorSession)
+            ->post(route('client.portal.settings.update', ['slug' => $client->slug]), [
+                'section' => 'profile',
+                'settings' => [
+                    'firm_name_ur' => 'Unauthorized Change',
+                    'contacts' => [],
+                ],
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseMissing('settings', [
+            'key' => 'settings_profile',
+        ], 'client_portal');
+
+        $this->withSession($operatorSession)
+            ->post(route('client.portal.settings.ai-test', ['slug' => $client->slug]), [])
+            ->assertForbidden();
+
+        $this->withSession($operatorSession)
+            ->put(route('client.portal.profile.update', ['slug' => $client->slug]), [
+                'name' => 'Updated Operator Name',
+                'avatar' => null,
+            ])
+            ->assertRedirect($profileUrl);
+
+        $this->assertDatabaseHas('client_users', [
+            'id' => $operatorId,
+            'name' => 'Updated Operator Name',
+            'email' => 'operator@example.com',
+            'role' => 'data_entry_operator',
+        ], 'client_portal');
+    }
+
+    public function test_workspace_roles_preserve_the_legacy_owner_and_label_deo_in_the_user_list(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient([
+            'database_name' => $this->tenantDatabasePath,
+            'admin_email' => 'workspace-admin@example.com',
+            'proprietor_name' => 'Legacy Owner Person',
+        ]);
+        $this->createTenantAccountTables($client);
+        $database = DB::connection('client_portal');
+        $adminId = $database->table('client_users')->insertGetId([
+            'name' => 'Workspace Administrator',
+            'email' => 'workspace-admin@example.com',
+            'username' => 'workspaceadmin',
+            'password' => Hash::make('SecurePass123'),
+            'role' => 'admin',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $database->table('client_users')->insert([
+            'name' => 'Entry Operator',
+            'email' => 'entry-operator@example.com',
+            'username' => 'entryoperator',
+            'password' => Hash::make('SecurePass123'),
+            'role' => 'data_entry_operator',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $adminSession = [
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+                'client_user_id' => $adminId,
+            ],
+        ];
+
+        $this->withSession($adminSession)
+            ->get(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'users_security']))
+            ->assertOk()
+            ->assertSee('Workspace Administrator')
+            ->assertSee('role-admin">Admin</span>', false)
+            ->assertSee('Legacy Owner Person')
+            ->assertSee('workspace-admin@example.com')
+            ->assertSee('role-data-entry-operator">DEO</span>', false)
+            ->assertDontSee('role-data-entry-operator">Data Entry Operator</span>', false)
+            ->assertSee("userRoleInput.value = 'data_entry_operator';", false);
+
+        $this->withSession($adminSession)
+            ->post(route('client.portal.users.store', ['slug' => $client->slug]), [
+                'name' => 'New Administrator',
+                'email' => 'new-admin@example.com',
+                'username' => 'newadministrator',
+                'role' => 'admin',
+                'password' => 'SecurePass123',
+                'password_confirmation' => 'SecurePass123',
+            ])
+            ->assertRedirect(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'users_security']));
+
+        $this->assertDatabaseHas('client_users', [
+            'email' => 'new-admin@example.com',
+            'role' => 'admin',
+        ], 'client_portal');
+    }
+
+    public function test_staff_is_read_only_while_manager_and_deo_can_submit_data_entry_forms(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        $this->createTenantAccountTables($client);
+        $database = DB::connection('client_portal');
+        $userSessions = [];
+
+        foreach ([
+            'staff' => ['Staff Viewer', 'staff-viewer@example.com', 'staffviewer'],
+            'manager' => ['Workspace Manager', 'manager@example.com', 'workspacemanager'],
+            'data_entry_operator' => ['Entry Operator', 'entry@example.com', 'entryoperator'],
+        ] as $role => [$name, $email, $username]) {
+            $userId = $database->table('client_users')->insertGetId([
+                'name' => $name,
+                'email' => $email,
+                'username' => $username,
+                'password' => Hash::make('SecurePass123'),
+                'role' => $role,
+                'is_active' => true,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            $userSessions[$role] = [
+                'client_portal_auth' => [
+                    'client_id' => $client->id,
+                    'slug' => $client->slug,
+                    'client_user_id' => $userId,
+                ],
+            ];
+        }
+
+        $staffAccountsResponse = $this->withSession($userSessions['staff'])
+            ->get(route('client.portal.accounts.create', ['slug' => $client->slug]))
+            ->assertOk();
+        $staffAccountsResponse
+            ->assertDontSee('id="accountForm"', false)
+            ->assertSee('id="accountTable"', false);
+
+        $this->withSession($userSessions['staff'])
+            ->get(route('client.portal.items.create', ['slug' => $client->slug]))
+            ->assertOk()
+            ->assertDontSee('id="itemForm"', false)
+            ->assertSee('id="itemTable"', false);
+
+        $this->withSession($userSessions['staff'])
+            ->post(route('client.portal.items.store', ['slug' => $client->slug]), [])
+            ->assertForbidden();
+
+        foreach (['manager', 'data_entry_operator'] as $role) {
+            $this->withSession($userSessions[$role])
+                ->post(route('client.portal.items.store', ['slug' => $client->slug]), [])
+                ->assertSessionHasErrors(['code', 'name_ur']);
+        }
+    }
+
+    public function test_legacy_client_admin_credentials_are_the_default_owner_profile_and_can_update_it(): void
+    {
+        Storage::fake('public');
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient([
+            'database_name' => $this->tenantDatabasePath,
+            'proprietor_name' => 'Naveed Sultan',
+        ]);
+        $this->createTenantAccountTables($client);
+        $ownerSession = [
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+            ],
+        ];
+
+        $this->withSession($ownerSession)
+            ->get(route('client.portal.settings', [
+                'slug' => $client->slug,
+                'section' => 'users_security',
+                'profile' => 1,
+            ]))
+            ->assertOk()
+            ->assertSee('Naveed Sultan')
+            ->assertSee('Owner')
+            ->assertSee($client->admin_email)
+            ->assertSee('New Password (optional)')
+            ->assertSee('name="password"', false)
+            ->assertSee('name="password_confirmation"', false);
+
+        $this->withSession($ownerSession)
+            ->put(route('client.portal.profile.update', ['slug' => $client->slug]), [
+                'name' => 'Naveed Sultan',
+                'password' => 'OwnerUpdated123',
+                'password_confirmation' => 'OwnerUpdated123',
+                'avatar' => UploadedFile::fake()->createWithContent(
+                    'owner.png',
+                    base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/bXcAAAAASUVORK5CYII='),
+                ),
+            ])
+            ->assertRedirect(route('client.portal.settings', [
+                'slug' => $client->slug,
+                'section' => 'users_security',
+                'profile' => 1,
+            ]));
+
+        $profile = json_decode(
+            DB::connection('client_portal')->table('settings')->where('key', 'client_portal_owner_profile')->value('value'),
+            true,
+        );
+        $this->assertSame('Naveed Sultan', $profile['name']);
+        $this->assertTrue(Hash::check('OwnerUpdated123', Client::findOrFail($client->id)->admin_password));
+        Storage::disk('public')->assertExists($profile['avatar_path']);
+
+        $this->withSession($ownerSession)
+            ->get(route('client.portal.dashboard', ['slug' => $client->slug]))
+            ->assertOk()
+            ->assertSee(Storage::disk('public')->url($profile['avatar_path']), false);
+    }
+
+    public function test_only_owner_and_admin_can_manage_users_and_admin_cannot_grant_owner_role(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        $this->createTenantAccountTables($client);
+        $database = DB::connection('client_portal');
+        $adminId = $database->table('client_users')->insertGetId([
+            'name' => 'Tenant Admin',
+            'email' => 'admin@example.com',
+            'username' => 'tenantadmin',
+            'password' => Hash::make('SecurePass123'),
+            'role' => 'admin',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $ownerId = $database->table('client_users')->insertGetId([
+            'name' => 'Tenant Owner',
+            'email' => 'owner@example.com',
+            'username' => 'tenantowner',
+            'password' => Hash::make('SecurePass123'),
+            'role' => 'owner',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $adminSession = [
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+                'client_user_id' => $adminId,
+            ],
+        ];
+
+        $this->withSession($adminSession)
+            ->post(route('client.portal.users.store', ['slug' => $client->slug]), [
+                'name' => 'Escalated User',
+                'email' => 'escalated@example.com',
+                'username' => 'escalated',
+                'role' => 'owner',
+                'password' => 'SecurePass123',
+                'password_confirmation' => 'SecurePass123',
+            ])
+            ->assertForbidden();
+
+        $staffId = $database->table('client_users')->insertGetId([
+            'name' => 'Managed Staff',
+            'email' => 'managed-staff@example.com',
+            'username' => 'managedstaff',
+            'password' => Hash::make('SecurePass123'),
+            'role' => 'staff',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $this->withSession($adminSession)
+            ->put(route('client.portal.users.update', ['slug' => $client->slug, 'user' => $staffId]), [
+                'name' => 'Managed Staff',
+                'email' => 'managed-staff@example.com',
+                'username' => 'managedstaff',
+                'role' => 'staff',
+                'password' => 'AdminReset123',
+                'password_confirmation' => 'AdminReset123',
+            ])
+            ->assertRedirect(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'users_security']));
+        $this->assertTrue(Hash::check('AdminReset123', $database->table('client_users')->where('id', $staffId)->value('password')));
+
+        $this->withSession($adminSession)
+            ->put(route('client.portal.profile.update', ['slug' => $client->slug]), [
+                'name' => 'Tenant Admin',
+                'password' => 'AdminSelfReset123',
+                'password_confirmation' => 'AdminSelfReset123',
+            ])
+            ->assertRedirect(route('client.portal.settings', [
+                'slug' => $client->slug,
+                'section' => 'users_security',
+                'profile' => 1,
+            ]));
+        $this->assertTrue(Hash::check('AdminSelfReset123', $database->table('client_users')->where('id', $adminId)->value('password')));
+
+        $this->withSession($adminSession)
+            ->put(route('client.portal.users.update', ['slug' => $client->slug, 'user' => $ownerId]), [
+                'name' => 'Tenant Owner',
+                'email' => 'owner@example.com',
+                'username' => 'tenantowner',
+                'role' => 'owner',
+                'password' => 'ForbiddenReset123',
+                'password_confirmation' => 'ForbiddenReset123',
+            ])
+            ->assertForbidden();
+
+        $this->withSession($adminSession)
+            ->patch(route('client.portal.users.status', ['slug' => $client->slug, 'user' => $ownerId]), [
+                'is_active' => false,
+            ])
+            ->assertForbidden();
+
+        $this->withSession($adminSession)
+            ->patch(route('client.portal.users.status', ['slug' => $client->slug, 'user' => $adminId]), [
+                'is_active' => false,
+            ])
+            ->assertUnprocessable();
+
+        $this->withSession([
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+                'client_user_id' => $database->table('client_users')->insertGetId([
+                    'name' => 'Tenant Staff',
+                    'email' => 'staff@example.com',
+                    'username' => 'tenantstaff',
+                    'password' => Hash::make('SecurePass123'),
+                    'role' => 'staff',
+                    'is_active' => true,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]),
+            ],
+        ])->post(route('client.portal.users.store', ['slug' => $client->slug]), [
+            'name' => 'Unauthorized User',
+            'email' => 'unauthorized@example.com',
+            'username' => 'unauthorized',
+            'role' => 'staff',
+            'password' => 'SecurePass123',
+            'password_confirmation' => 'SecurePass123',
+        ])->assertForbidden();
+    }
+
+    public function test_owner_can_manage_another_owner_while_the_workspace_keeps_one_active_owner(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient([
+            'database_name' => $this->tenantDatabasePath,
+            'admin_email' => 'first-owner@example.com',
+            'proprietor_name' => 'Legacy Owner',
+        ]);
+        $this->createTenantAccountTables($client);
+        $database = DB::connection('client_portal');
+        $firstOwnerId = $database->table('client_users')->insertGetId([
+            'name' => 'First Owner',
+            'email' => 'first-owner@example.com',
+            'username' => 'firstowner',
+            'password' => Hash::make('SecurePass123'),
+            'role' => 'owner',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $secondOwnerId = $database->table('client_users')->insertGetId([
+            'name' => 'Second Owner',
+            'email' => 'second-owner@example.com',
+            'username' => 'secondowner',
+            'password' => Hash::make('SecurePass123'),
+            'role' => 'owner',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $firstOwnerSession = [
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+                'client_user_id' => $firstOwnerId,
+            ],
+        ];
+
+        $this->withSession($firstOwnerSession)
+            ->put(route('client.portal.users.update', ['slug' => $client->slug, 'user' => $secondOwnerId]), [
+                'name' => 'Second Owner Updated',
+                'email' => 'second-owner@example.com',
+                'username' => 'secondowner',
+                'role' => 'owner',
+            ])
+            ->assertRedirect(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'users_security']));
+        $this->assertDatabaseHas('client_users', [
+            'id' => $secondOwnerId,
+            'name' => 'Second Owner Updated',
+            'role' => 'owner',
+            'is_active' => true,
+        ], 'client_portal');
+
+        $this->withSession($firstOwnerSession)
+            ->patch(route('client.portal.users.status', ['slug' => $client->slug, 'user' => $secondOwnerId]), [
+                'is_active' => false,
+            ])
+            ->assertRedirect(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'users_security']));
+        $this->assertDatabaseHas('client_users', [
+            'id' => $secondOwnerId,
+            'role' => 'owner',
+            'is_active' => false,
+        ], 'client_portal');
+
+        $this->withSession($firstOwnerSession)
+            ->patch(route('client.portal.users.status', ['slug' => $client->slug, 'user' => $secondOwnerId]), [
+                'is_active' => true,
+            ])
+            ->assertRedirect(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'users_security']));
+
+        $this->withSession($firstOwnerSession)
+            ->delete(route('client.portal.users.destroy', ['slug' => $client->slug, 'user' => $secondOwnerId]))
+            ->assertRedirect(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'users_security']));
+        $this->assertDatabaseMissing('client_users', ['id' => $secondOwnerId], 'client_portal');
+
+        $legacyOwnerSession = [
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+            ],
+        ];
+        $this->withSession($firstOwnerSession)
+            ->delete(route('client.portal.users.destroy', ['slug' => $client->slug, 'user' => $firstOwnerId]))
+            ->assertUnprocessable();
+        $this->assertDatabaseHas('client_users', ['id' => $firstOwnerId], 'client_portal');
+
+        $this->withSession($legacyOwnerSession)
+            ->patch(route('client.portal.users.status', ['slug' => $client->slug, 'user' => $firstOwnerId]), [
+                'is_active' => false,
+            ])
+            ->assertRedirect(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'users_security']));
+        $this->withSession($legacyOwnerSession)
+            ->delete(route('client.portal.users.destroy', ['slug' => $client->slug, 'user' => $firstOwnerId]))
+            ->assertRedirect(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'users_security']));
+        $this->assertDatabaseMissing('client_users', ['id' => $firstOwnerId], 'client_portal');
+
+        $this->withSession($legacyOwnerSession)
+            ->get(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'users_security']))
+            ->assertOk()
+            ->assertSee('Legacy Owner')
+            ->assertSee('first-owner@example.com')
+            ->assertSee('role-owner">Owner</span>', false);
+    }
+
+    public function test_inactive_tenant_users_cannot_login_or_continue_using_an_existing_session(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        $this->createTenantAccountTables($client);
+        $userId = DB::connection('client_portal')->table('client_users')->insertGetId([
+            'name' => 'Inactive User',
+            'email' => 'inactive@example.com',
+            'username' => 'inactive',
+            'password' => Hash::make('SecurePass123'),
+            'role' => 'staff',
+            'is_active' => false,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->post('/'.$client->slug.'/login', [
+            'login' => 'inactive',
+            'password' => 'SecurePass123',
+        ])->assertSessionHasErrors('login');
+
+        $this->withSession([
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+                'client_user_id' => $userId,
+            ],
+        ])->get(route('client.portal.settings', ['slug' => $client->slug]))
+            ->assertRedirect(route('client.portal.login', ['slug' => $client->slug]));
+    }
+
+    public function test_settings_and_email_login_remain_available_before_existing_tenant_user_migration(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        $this->createTenantAccountTables($client);
+        Schema::connection('client_portal')->drop('client_users');
+        Schema::connection('client_portal')->create('client_users', function ($table): void {
+            $table->id();
+            $table->string('name');
+            $table->string('email')->unique();
+            $table->string('password');
+            $table->enum('role', ['admin', 'deo', 'viewer'])->default('deo');
+            $table->boolean('is_active')->default(true);
+            $table->timestamp('last_login_at')->nullable();
+            $table->timestamps();
+        });
+        DB::connection('client_portal')->table('client_users')->insert([
+            'name' => 'Legacy User',
+            'email' => 'legacy@example.com',
+            'password' => Hash::make('SecurePass123'),
+            'role' => 'deo',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->post('/'.$client->slug.'/login', [
+            'login' => 'legacy@example.com',
+            'password' => 'SecurePass123',
+        ])->assertRedirect(route('client.portal.dashboard', ['slug' => $client->slug]));
+
+        $profileUrl = route('client.portal.settings', [
+            'slug' => $client->slug,
+            'section' => 'users_security',
+            'profile' => 1,
+        ]);
+        $this->get(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'users_security']))
+            ->assertRedirect($profileUrl);
+
+        $this->get($profileUrl)
+            ->assertOk()
+            ->assertSee('My Profile')
+            ->assertSee('Legacy User')
+            ->assertSee('Upgrade required')
+            ->assertDontSee('Workspace Users')
+            ->assertDontSee('Data Entry Operator')
+            ->assertDontSee('<aside class="settings-sidebar"', false);
+
+        $this->withSession([
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+            ],
+        ])->post(route('client.portal.users.store', ['slug' => $client->slug]), [])
+            ->assertServerError();
+    }
+
+    public function test_settings_form_saves_and_removes_the_encrypted_ai_key(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        $this->createTenantAccountTables($client);
+        $session = [
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+            ],
+        ];
+
+        $this->withSession($session)
+            ->post(route('client.portal.settings.update', ['slug' => $client->slug]), [
+                'firm_name' => $client->name,
+                'ai_api_key' => 'settings-provider-secret',
+            ])
+            ->assertRedirect();
+
+        $storedKey = DB::table('clients')->where('id', $client->id)->value('ai_api_key');
+        $this->assertNotSame('settings-provider-secret', $storedKey);
+        $this->assertSame('settings-provider-secret', $client->fresh()->ai_api_key);
+
+        $this->withSession($session)
+            ->get(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'ai']))
+            ->assertOk()
+            ->assertSee('ending in cret')
+            ->assertSee('Remove saved API key');
+
+        $this->withSession($session)
+            ->post(route('client.portal.settings.update', ['slug' => $client->slug]), [
+                'remove_ai_api_key' => '1',
+            ])
+            ->assertRedirect();
+
+        $this->assertNull($client->fresh()->ai_api_key);
+    }
+
+    public function test_settings_sections_save_preferences_and_audit_the_change(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        $this->createTenantAccountTables($client);
+        $session = [
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+            ],
+        ];
+
+        $this->withSession($session)
+            ->post(route('client.portal.settings.update', ['slug' => $client->slug]), [
+                'section' => 'regional',
+                'settings' => [
+                    'timezone' => 'Asia/Karachi',
+                    'date_format' => 'Y-m-d',
+                    'number_format' => 'western',
+                    'language' => 'en',
+                ],
+            ])
+            ->assertRedirect();
+
+        $savedSettings = json_decode(
+            DB::connection('client_portal')->table('settings')->where('key', 'settings_regional')->value('value'),
+            true,
+        );
+        $this->assertSame('Y-m-d', $savedSettings['date_format']);
+        $this->assertSame('en', $savedSettings['language']);
+        $this->assertSame(1, DB::connection('client_portal')->table('settings')->where('key', 'like', 'settings_audit_%')->count());
+    }
+
+    public function test_company_profile_saves_named_contacts_and_optional_print_visibility(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        $this->createTenantAccountTables($client);
+        $session = [
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+            ],
+        ];
+
+        $this->withSession($session)
+            ->post(route('client.portal.settings.update', ['slug' => $client->slug]), [
+                'section' => 'profile',
+                'settings' => [
+                    'firm_name_ur' => 'Chand & Company',
+                    'firm_name_en' => 'Chand & Company',
+                    'proprietor_name' => 'Naveed Sultan',
+                    'address' => 'Sadhar Mandi, Faisalabad',
+                    'phone' => '03000000001',
+                    'contacts' => [
+                        ['name' => 'Contact One', 'phone' => '03000000002', 'show_on_bills' => '1', 'show_on_reports' => '0'],
+                        ['name' => 'Contact Two', 'phone' => '03000000003', 'show_on_bills' => '0', 'show_on_reports' => '1'],
+                        ['name' => '', 'phone' => '', 'show_on_bills' => '0', 'show_on_reports' => '0'],
+                    ],
+                ],
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('settings', ['key' => 'firm_name', 'value' => 'Chand & Company'], 'client_portal');
+        $this->assertDatabaseHas('settings', ['key' => 'phone_2', 'value' => '03000000002'], 'client_portal');
+        $this->assertDatabaseHas('settings', ['key' => 'phone_3', 'value' => '03000000003'], 'client_portal');
+        $savedProfile = json_decode(
+            DB::connection('client_portal')->table('settings')->where('key', 'settings_profile')->value('value'),
+            true,
+        );
+        $this->assertSame('Naveed Sultan', $savedProfile['proprietor_name']);
+        $this->assertSame('Contact One', $savedProfile['contacts'][0]['name']);
+        $this->assertTrue($savedProfile['contacts'][0]['show_on_bills']);
+        $this->assertFalse($savedProfile['contacts'][0]['show_on_reports']);
+        $this->assertTrue($savedProfile['contacts'][1]['show_on_reports']);
+        $this->assertArrayNotHasKey('bill_header_text', $savedProfile);
+        $this->assertArrayNotHasKey('bill_footer_text', $savedProfile);
+    }
+
+    public function test_company_profile_rejects_more_than_three_contact_people(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        $this->createTenantAccountTables($client);
+        $contacts = collect(range(1, 4))
+            ->map(fn (int $number): array => [
+                'name' => 'Contact '.$number,
+                'phone' => '0300000000'.$number,
+                'show_on_bills' => '0',
+                'show_on_reports' => '0',
+            ])
+            ->all();
+
+        $this->withSession([
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+            ],
+        ])->post(route('client.portal.settings.update', ['slug' => $client->slug]), [
+            'section' => 'profile',
+            'settings' => [
+                'firm_name_ur' => 'Mandi Firm',
+                'firm_name_en' => '',
+                'proprietor_name' => '',
+                'address' => '',
+                'phone' => '',
+                'contacts' => $contacts,
+            ],
+        ])->assertSessionHasErrors('settings.contacts');
+
+        $this->assertDatabaseMissing('settings', ['key' => 'settings_profile'], 'client_portal');
+    }
+
+    public function test_removed_settings_sections_are_not_accessible(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        $this->createTenantAccountTables($client);
+        $session = [
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+            ],
+        ];
+        foreach (['rounding', 'numbering', 'master_lists'] as $section) {
+            $this->withSession($session)
+                ->get(route('client.portal.settings', ['slug' => $client->slug, 'section' => $section]))
+                ->assertNotFound();
+
+            $this->withSession($session)
+                ->post(route('client.portal.settings.update', ['slug' => $client->slug]), [
+                    'section' => $section,
+                    'settings' => [],
+                ])
+                ->assertNotFound();
+        }
+    }
+
+    public function test_ai_provider_connection_is_tested_before_saving_and_the_key_is_never_rendered(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        $this->createTenantAccountTables($client);
+        Http::fake([
+            'https://api.openai.com/v1/models' => Http::response(['data' => []], 200),
+        ]);
+        $session = [
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+            ],
+        ];
+
+        $this->withSession($session)
+            ->post(route('client.portal.settings.ai-test', ['slug' => $client->slug]), [
+                'section' => 'ai',
+                'settings' => [
+                    'provider' => 'openai',
+                    'model' => 'gpt-4o-mini',
+                    'enabled' => '1',
+                    'privacy_mode' => 'mask',
+                    'allowed_roles' => ['admin'],
+                    'daily_limit' => 30,
+                    'monthly_token_cap' => 100000,
+                    'consent_accepted' => '1',
+                ],
+                'ai_api_key' => 'test-provider-secret',
+            ])
+            ->assertRedirect();
+
+        Http::assertSentCount(1);
+        $storedKey = DB::table('clients')->where('id', $client->id)->value('ai_api_key');
+        $this->assertNotSame('test-provider-secret', $storedKey);
+        $this->assertSame('test-provider-secret', $client->fresh()->ai_api_key);
+        $this->assertNotEmpty(json_decode(
+            DB::connection('client_portal')->table('settings')->where('key', 'settings_ai')->value('value'),
+            true,
+        )['connection_verified_at']);
+
+        $this->withSession($session)
+            ->get(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'ai']))
+            ->assertOk()
+            ->assertSee('ending in cret')
+            ->assertDontSee('test-provider-secret');
+    }
+
+    public function test_locked_regional_timezone_cannot_be_changed_after_posting(): void
+    {
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient(['database_name' => $this->tenantDatabasePath]);
+        $this->createTenantAccountTables($client);
+        Schema::connection('client_portal')->create('ledger_txns', function ($table): void {
+            $table->id();
+            $table->string('idempotency_key')->unique();
+        });
+        DB::connection('client_portal')->table('ledger_txns')->insert([
+            'idempotency_key' => 'posted-before-settings',
+        ]);
+        $session = [
+            'client_portal_auth' => [
+                'client_id' => $client->id,
+                'slug' => $client->slug,
+            ],
+        ];
+
+        $this->withSession($session)
+            ->from(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'regional']))
+            ->post(route('client.portal.settings.update', ['slug' => $client->slug]), [
+                'section' => 'regional',
+                'settings' => [
+                    'timezone' => 'UTC',
+                    'date_format' => 'd-m-Y',
+                    'number_format' => 'western',
+                    'language' => 'en',
+                ],
+            ])
+            ->assertRedirect(route('client.portal.settings', ['slug' => $client->slug, 'section' => 'regional']))
+            ->assertSessionHasErrors('settings.timezone');
+
+        $this->assertDatabaseMissing('settings', ['key' => 'settings_regional'], 'client_portal');
     }
 
     public function test_client_list_and_report_pages_render_without_records(): void
@@ -974,11 +2240,19 @@ class ClientPortalRoutesTest extends TestCase
         $saleBillId = DB::connection('client_portal')->table('bills')->where('inv_no', 'SALE-11')->value('id');
         $this->withSession($session)
             ->post(route('client.portal.settings.update', ['slug' => $client->slug]), [
-                'firm_name' => 'Mandi Print House',
-                'address' => 'Main Market Faisalabad',
-                'phone' => '03000000001',
-                'phone_2' => '03000000002',
-                'phone_3' => '03000000003',
+                'section' => 'profile',
+                'settings' => [
+                    'firm_name_ur' => 'Mandi Print House',
+                    'firm_name_en' => '',
+                    'proprietor_name' => '',
+                    'address' => 'Main Market Faisalabad',
+                    'phone' => '03000000001',
+                    'contacts' => [
+                        ['name' => 'Report Contact', 'phone' => '03000000002', 'show_on_bills' => '0', 'show_on_reports' => '1'],
+                        ['name' => 'Bill Contact', 'phone' => '03000000003', 'show_on_bills' => '1', 'show_on_reports' => '0'],
+                        ['name' => '', 'phone' => '', 'show_on_bills' => '0', 'show_on_reports' => '0'],
+                    ],
+                ],
             ])
             ->assertRedirect();
 
@@ -989,8 +2263,8 @@ class ClientPortalRoutesTest extends TestCase
             ->assertSee('Mandi Print House')
             ->assertSee('Main Market Faisalabad')
             ->assertSee('03000000001')
-            ->assertSee('03000000002')
-            ->assertSee('03000000003')
+            ->assertSee('Bill Contact: 03000000003')
+            ->assertDontSee('Report Contact')
             ->assertSee('Software by Elemeentra')
             ->assertSee('WhatsApp:03260161325')
             ->assertSee('بیوپاری')
@@ -1006,6 +2280,12 @@ class ClientPortalRoutesTest extends TestCase
             ->assertSee('SALE-11')
             ->assertSee('175.00')
             ->assertSee('25.00');
+
+        $this->withSession($session)
+            ->get(route('client.portal.bills.sale.all', ['slug' => $client->slug]))
+            ->assertOk()
+            ->assertSee('Report Contact: 03000000002')
+            ->assertDontSee('Bill Contact');
 
         $this->withSession($session)
             ->get(route('client.portal.bills.all', ['slug' => $client->slug]))
@@ -1312,7 +2592,24 @@ class ClientPortalRoutesTest extends TestCase
 
     public function test_client_can_use_its_ai_key_to_send_a_chat_message(): void
     {
-        $client = $this->createActiveClient(['ai_api_key' => 'test-provider-secret']);
+        $this->tenantDatabasePath = tempnam(sys_get_temp_dir(), 'mandi-tenant-');
+        $client = $this->createActiveClient([
+            'database_name' => $this->tenantDatabasePath,
+            'ai_api_key' => 'test-provider-secret',
+        ]);
+        $this->createTenantAccountTables($client);
+        DB::connection('client_portal')->table('settings')->insert([
+            'key' => 'settings_ai',
+            'value' => json_encode([
+                'provider' => 'openai',
+                'model' => 'gpt-4o-mini',
+                'enabled' => true,
+                'allowed_roles' => ['admin'],
+                'connection_verified_at' => now()->toIso8601String(),
+            ]),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
         Http::preventStrayRequests();
         Http::fake([
             'https://api.openai.com/v1/chat/completions' => Http::response([
@@ -1948,13 +3245,32 @@ class ClientPortalRoutesTest extends TestCase
         });
         Schema::connection('client_portal')->create('items', function ($table): void {
             $table->id();
+            $table->string('code')->nullable();
+            $table->string('name_en')->nullable();
             $table->string('name_ur');
+            $table->decimal('default_commission_pct', 5, 2)->default(0);
+            $table->decimal('default_mazdoori_rate', 10, 2)->default(0);
+            $table->decimal('default_market_fee_rate', 10, 2)->default(0);
+            $table->decimal('default_munshiana_rate', 10, 2)->default(0);
+            $table->decimal('default_lagana', 10, 2)->default(0);
             $table->boolean('is_active')->default(true);
         });
         Schema::connection('client_portal')->create('settings', function ($table): void {
             $table->id();
             $table->string('key')->unique();
             $table->text('value')->nullable();
+            $table->timestamps();
+        });
+        Schema::connection('client_portal')->create('client_users', function ($table): void {
+            $table->id();
+            $table->string('name');
+            $table->string('email')->unique();
+            $table->string('username', 100)->nullable()->unique();
+            $table->string('password');
+            $table->string('role');
+            $table->string('avatar_path')->nullable();
+            $table->boolean('is_active')->default(true);
+            $table->timestamp('last_login_at')->nullable();
             $table->timestamps();
         });
         Schema::connection('client_portal')->create('accounts', function ($table): void {
@@ -1971,6 +3287,8 @@ class ClientPortalRoutesTest extends TestCase
             $table->decimal('commission_pct', 5, 2)->default(0);
             $table->decimal('default_lagana', 10, 2)->default(0);
             $table->text('bank_details')->nullable();
+            $table->decimal('opening_debit', 15, 2)->default(0);
+            $table->decimal('opening_credit', 15, 2)->default(0);
             $table->boolean('is_active')->default(true);
             $table->timestamps();
         });

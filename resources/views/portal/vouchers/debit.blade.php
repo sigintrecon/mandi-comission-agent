@@ -1,3 +1,6 @@
+@php
+  $isReadOnlyPortalUser = request()->attributes->get('clientPortalRole') === 'staff';
+@endphp
 <!DOCTYPE html>
 <html lang="ur" dir="rtl">
 <head>
@@ -114,16 +117,16 @@
 
         <div class="field number">
           <label for="invoice-number">انوائس #</label>
-          <input id="invoice-number" name="inv_no" value="{{ old('inv_no', $nextInvoiceNumber) }}" autocomplete="off" autofocus required>
+          <input id="invoice-number" name="inv_no" value="{{ old('inv_no', $nextInvoiceNumber) }}" autocomplete="off" autofocus required @disabled($isReadOnlyPortalUser)>
         </div>
         <div class="field date">
           <label for="voucher-date">تاریخ #</label>
-          <input id="voucher-date" name="voucher_date" type="date" value="{{ old('voucher_date', $today) }}" required>
+          <input id="voucher-date" name="voucher_date" type="date" value="{{ old('voucher_date', $today) }}" required @disabled($isReadOnlyPortalUser)>
         </div>
         <div class="field party">
           <label for="party-code">نام پارٹی</label>
           <div class="account-row">
-            <input id="party-code" name="party_code" list="party-options" value="{{ old('party_code') }}" autocomplete="off" required>
+            <input id="party-code" name="party_code" list="party-options" value="{{ old('party_code') }}" autocomplete="off" required @disabled($isReadOnlyPortalUser)>
             <input id="party-name" type="text" value="{{ old('party_name') }}" readonly aria-label="پارٹی کا نام">
           </div>
           <datalist id="party-options">
@@ -134,17 +137,17 @@
         </div>
         <div class="field details">
           <label for="narration">تفصیلات</label>
-          <input id="narration" name="narration" value="{{ old('narration') }}" maxlength="255">
+          <input id="narration" name="narration" value="{{ old('narration') }}" maxlength="255" @disabled($isReadOnlyPortalUser)>
         </div>
         <div class="field marfat" @if ($voucherType === 'agrai') hidden @endif>
           <label for="marfat-code">معرفت</label>
-          <select id="marfat-code" name="marfat_code" data-old-marfat-code="{{ old('marfat_code') }}">
+          <select id="marfat-code" name="marfat_code" data-old-marfat-code="{{ old('marfat_code') }}" @disabled($isReadOnlyPortalUser)>
             <option value="">پہلے پارٹی منتخب کریں</option>
           </select>
         </div>
         <div class="field amount">
           <label for="amount">{{ $voucherType === 'credit' ? 'جمع Rs' : ($voucherType === 'agrai' ? 'وصولی Rs' : 'بنام Rs') }}</label>
-          <input id="amount" name="amount" type="number" min="0.01" step="0.01" value="{{ old('amount') }}" required>
+          <input id="amount" name="amount" type="number" min="0.01" step="0.01" value="{{ old('amount') }}" required @disabled($isReadOnlyPortalUser)>
         </div>
         <div class="field balance">
           <label for="previous-balance">{{ $voucherType === 'agrai' ? 'بقایا رقم' : 'سابقہ رقم' }}</label>
@@ -152,8 +155,8 @@
         </div>
 
         <div class="form-actions">
-          <button class="save" id="save-button" type="submit">Submit</button>
-          <button class="delete" id="delete-button" type="button" hidden>واؤچر حذف کریں</button>
+          @unless($isReadOnlyPortalUser)<button class="save" id="save-button" type="submit">Submit</button>@endunless
+          <button class="delete" id="delete-button" type="button" hidden @disabled($isReadOnlyPortalUser)>واؤچر حذف کریں</button>
           <span class="status" id="form-status" role="status" aria-live="polite"></span>
         </div>
         <div class="balances" aria-live="polite">
@@ -182,11 +185,13 @@
                     <td>
                       <div class="row-actions">
                         <button class="load-voucher secondary" type="button" data-invoice="{{ $entry->inv_no }}">کھولیں</button>
+                        @unless($isReadOnlyPortalUser)
                         <form method="POST" action="{{ route('client.portal.vouchers.'.$voucherType.'.destroy', ['slug' => $client->slug, 'voucher' => $entry->id]) }}" onsubmit="return confirm('کیا آپ یہ واؤچر حذف کرنا چاہتے ہیں؟')">
                           @csrf
                           @method('DELETE')
                           <button class="delete" type="submit">حذف</button>
                         </form>
+                        @endunless
                       </div>
                     </td>
                   </tr>

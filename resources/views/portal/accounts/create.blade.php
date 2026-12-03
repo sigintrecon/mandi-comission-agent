@@ -1,3 +1,6 @@
+@php
+  $isReadOnlyPortalUser = request()->attributes->get('clientPortalRole') === 'staff';
+@endphp
 <!DOCTYPE html>
 <html lang="ur" dir="rtl">
 <head>
@@ -150,7 +153,7 @@ tr:hover td{background:#138496}
     <div class="errors"><ul>@foreach($errors->all() as $e)<li>{{ $e }}</li>@endforeach</ul></div>
   @endif
 
-  {{-- FORM --}}
+  @if(!$isReadOnlyPortalUser)
   <div class="fcard">
     <fieldset style="border:none">
       <legend>ایڈ نیو کھاتہ</legend>
@@ -250,6 +253,7 @@ tr:hover td{background:#138496}
       </form>
     </fieldset>
   </div>
+  @endif
 
   {{-- SEARCH + TABLE --}}
   <div class="search-box">
@@ -314,6 +318,7 @@ tr:hover td{background:#138496}
           <td>{{ $a->city }}</td>
           <td>{{ $a->commission_pct }}</td>
           <td>
+            @if(!$isReadOnlyPortalUser)
             <form method="POST" action="{{ route('client.portal.accounts.destroy', ['slug' => $client->slug, 'account' => $a->id]) }}" onsubmit="return confirm('کیا آپ واقعی یہ کھاتہ حذف کرنا چاہتے ہیں؟')">
               @csrf
               @method('DELETE')
@@ -323,6 +328,7 @@ tr:hover td{background:#138496}
                 </svg>
               </button>
             </form>
+            @endif
           </td>
         </tr>
         @endforeach
@@ -382,7 +388,7 @@ function clearAccountFields() {
   syncOpeningBalanceSide();
 }
 
-accountTypeSelect.addEventListener('change', syncOpeningBalanceSide);
+accountTypeSelect?.addEventListener('change', syncOpeningBalanceSide);
 
 function showLookupStatus(message) {
   lookupStatus.textContent = message;
@@ -449,7 +455,7 @@ async function lookupAccount() {
   return lookupPromise;
 }
 
-accountCode.addEventListener('input', function() {
+accountCode?.addEventListener('input', function() {
   clearTimeout(lookupTimer);
   if (loadedAccountCode !== accountCode.value.trim()) {
     loadedAccountCode = null;
@@ -460,12 +466,12 @@ accountCode.addEventListener('input', function() {
   lookupTimer = setTimeout(lookupAccount, 350);
 });
 
-accountCode.addEventListener('blur', function() {
+accountCode?.addEventListener('blur', function() {
   clearTimeout(lookupTimer);
   lookupAccount();
 });
 
-accountForm.addEventListener('submit', async function(event) {
+accountForm?.addEventListener('submit', async function(event) {
   const code = accountCode.value.trim();
   if (!code || lookupCheckedCode === code) {
     return;
@@ -478,7 +484,7 @@ accountForm.addEventListener('submit', async function(event) {
   }
 });
 
-accountForm.addEventListener('keydown', async function(event) {
+accountForm?.addEventListener('keydown', async function(event) {
   if (event.key !== 'Enter' || event.isComposing) {
     return;
   }
