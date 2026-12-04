@@ -154,8 +154,8 @@
           <div class="table-title">کھاتہ پارٹی لیجر</div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>انوائس#</th><th>تاریخ</th><th>تفصیلات</th><th>ڈیبٹ</th><th>کریڈٹ</th><th>بیلنس</th></tr></thead>
-              <tbody id="ledger-entries"><tr><td class="empty" colspan="6">کھاتہ منتخب کریں۔</td></tr></tbody>
+              <thead><tr><th>انوائس#</th><th>تاریخ</th><th>قسم</th><th>تفصیلات</th><th>ڈیبٹ</th><th>کریڈٹ</th><th>بیلنس</th></tr></thead>
+              <tbody id="ledger-entries"><tr><td class="empty" colspan="7">کھاتہ منتخب کریں۔</td></tr></tbody>
             </table>
           </div>
         </section>
@@ -210,14 +210,22 @@
         if (!ledger.entries.length) {
           const row = ledgerEntries.insertRow();
           const cell = row.insertCell();
-          cell.colSpan = 6;
+          cell.colSpan = 7;
           cell.className = 'empty';
           cell.textContent = 'اس کھاتے کی کوئی JV انٹری موجود نہیں۔';
           return;
         }
         ledger.entries.slice().reverse().forEach((entry) => {
           const row = ledgerEntries.insertRow();
-          [entry.inv_no, entry.date, entry.narration || '', formatAmount(entry.debit), formatAmount(entry.credit), formatBalance(entry.balance, ledger.account.normal_balance)]
+          [
+            entry.inv_no,
+            entry.date,
+            { debit: 'بنام رقم', credit: 'جمع رقم', agrai: 'وصولی', jv: 'JV' }[entry.voucher_type] || entry.voucher_type,
+            entry.narration || '',
+            formatAmount(entry.debit),
+            formatAmount(entry.credit),
+            formatBalance(entry.balance, ledger.account.normal_balance),
+          ]
             .forEach((value) => { row.insertCell().textContent = value; });
         });
       };
@@ -232,7 +240,7 @@
         ledgerEntries.replaceChildren();
         const row = ledgerEntries.insertRow();
         const cell = row.insertCell();
-        cell.colSpan = 6;
+        cell.colSpan = 7;
         cell.className = 'empty';
         cell.textContent = 'کھاتہ منتخب کریں۔';
       };

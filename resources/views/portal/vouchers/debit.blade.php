@@ -171,12 +171,13 @@
           <div class="table-title">{{ $todayTableTitle ?? $voucherTitle }}</div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>واؤچر #</th><th>تاریخ</th><th>کوڈ</th><th>نام</th><th>تفصیلات</th>@unless ($voucherType === 'agrai')<th>معرفت</th>@endunless<th>رقم</th><th>عمل</th></tr></thead>
+              <thead><tr><th>واؤچر #</th><th>تاریخ</th><th>قسم</th><th>کوڈ</th><th>نام</th><th>تفصیلات</th>@unless ($voucherType === 'agrai')<th>معرفت</th>@endunless<th>رقم</th><th>عمل</th></tr></thead>
               <tbody>
                 @forelse ($todayVouchers as $entry)
                   <tr>
                     <td>{{ $entry->inv_no }}</td>
                     <td>{{ $entry->voucher_date }}</td>
+                    <td>{{ $voucherTitle }}</td>
                     <td>{{ $entry->party_code }}</td>
                     <td>{{ $entry->party_name }}</td>
                     <td>{{ $entry->narration }}</td>
@@ -196,10 +197,10 @@
                     </td>
                   </tr>
                 @empty
-                  <tr><td class="empty" colspan="{{ $voucherType === 'agrai' ? 7 : 8 }}">آج کوئی {{ $todayTableTitle ?? $voucherTitle }} واؤچر موجود نہیں۔</td></tr>
+                  <tr><td class="empty" colspan="{{ $voucherType === 'agrai' ? 8 : 9 }}">آج کوئی {{ $todayTableTitle ?? $voucherTitle }} واؤچر موجود نہیں۔</td></tr>
                 @endforelse
               </tbody>
-              <tfoot><tr><td colspan="{{ $voucherType === 'agrai' ? 5 : 6 }}">کل</td><td>{{ number_format($todayTotal, 2) }}</td><td></td></tr></tfoot>
+              <tfoot><tr><td colspan="{{ $voucherType === 'agrai' ? 6 : 7 }}">کل</td><td>{{ number_format($todayTotal, 2) }}</td><td></td></tr></tfoot>
             </table>
           </div>
         </section>
@@ -208,9 +209,9 @@
           <div class="table-title">{{ $voucherType === 'agrai' ? 'کسٹمر بقایا لیجر' : 'کھاتہ پارٹی لیجر' }}</div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>انوائس</th><th>تاریخ</th><th>تفصیلات</th><th>بنام</th><th>جمع</th><th>بیلنس</th></tr></thead>
-              <tbody id="party-ledger-rows"><tr><td class="empty" colspan="6">پارٹی منتخب کریں۔</td></tr></tbody>
-              <tfoot><tr><td colspan="3">کل</td><td id="party-ledger-total-debit">0</td><td id="party-ledger-total-credit">0</td><td id="party-ledger-balance">0</td></tr></tfoot>
+              <thead><tr><th>انوائس</th><th>تاریخ</th><th>قسم</th><th>تفصیلات</th><th>بنام</th><th>جمع</th><th>بیلنس</th></tr></thead>
+              <tbody id="party-ledger-rows"><tr><td class="empty" colspan="7">پارٹی منتخب کریں۔</td></tr></tbody>
+              <tfoot><tr><td colspan="4">کل</td><td id="party-ledger-total-debit">0</td><td id="party-ledger-total-credit">0</td><td id="party-ledger-balance">0</td></tr></tfoot>
             </table>
           </div>
         </section>
@@ -235,6 +236,7 @@
       const deleteButton = document.getElementById('delete-button');
       const saveButton = document.getElementById('save-button');
       let currentBalance = 0;
+      let currentAccountType = null;
       let currentBalanceNormalBalance = 'banam';
       let ledgerRequestVersion = 0;
 
@@ -264,6 +266,7 @@
       const clearLedger = () => {
         ledgerRequestVersion++;
         currentBalance = 0;
+        currentAccountType = null;
         currentBalanceNormalBalance = 'banam';
         previousBalanceInput.value = '0';
         document.getElementById('ledger-total-debit').textContent = '0';
@@ -275,7 +278,7 @@
         ledgerRows.replaceChildren();
         const row = document.createElement('tr');
         const cell = document.createElement('td');
-        cell.colSpan = 6;
+        cell.colSpan = 7;
         cell.className = 'empty';
         cell.textContent = 'پارٹی منتخب کریں۔';
         row.appendChild(cell);
@@ -285,6 +288,7 @@
       const renderLedger = (ledger) => {
         ledgerRows.replaceChildren();
         currentBalance = Number(ledger.balance) || 0;
+        currentAccountType = ledger.account.account_type;
         currentBalanceNormalBalance = ledger.account.normal_balance;
         updateBalancePreview();
         document.getElementById('ledger-total-debit').textContent = formatAmount(ledger.total_debit);
@@ -297,7 +301,7 @@
         if (ledger.entries.length === 0) {
           const row = document.createElement('tr');
           const cell = document.createElement('td');
-          cell.colSpan = 6;
+          cell.colSpan = 7;
           cell.className = 'empty';
           cell.textContent = 'اس پارٹی کی سابقہ انٹری موجود نہیں۔';
           row.appendChild(cell);
@@ -307,6 +311,12 @@
             const row = document.createElement('tr');
             addCell(row, entry.inv_no);
             addCell(row, entry.date);
+            addCell(row, {
+              debit: 'بنام رقم',
+              credit: 'جمع رقم',
+              agrai: 'وصولی',
+              jv: 'JV',
+            }[entry.voucher_type] || entry.voucher_type);
             addCell(row, entry.narration);
             addCell(row, formatAmount(entry.debit));
             addCell(row, formatAmount(entry.credit));
@@ -319,9 +329,17 @@
 
       const updateBalancePreview = () => {
         const amount = Number(amountInput.value) || 0;
-        const increasesNaturalBalance = ['credit', 'agrai'].includes(form.dataset.voucherType)
-          ? currentBalanceNormalBalance === 'jama'
-          : currentBalanceNormalBalance === 'banam';
+        const isCashCollection = form.dataset.voucherType === 'agrai'
+          && currentAccountType === 'Cash';
+        const isCashDeposit = form.dataset.voucherType === 'credit'
+          && currentAccountType === 'Cash';
+        const increasesNaturalBalance = isCashCollection || isCashDeposit
+          ? (isCashCollection
+            ? currentBalanceNormalBalance === 'jama'
+            : currentBalanceNormalBalance === 'banam')
+          : ['credit', 'agrai'].includes(form.dataset.voucherType)
+            ? currentBalanceNormalBalance === 'jama'
+            : currentBalanceNormalBalance === 'banam';
         const balance = currentBalance + (increasesNaturalBalance ? amount : -amount);
 
         previousBalanceInput.value = formatBalance(balance, currentBalanceNormalBalance);

@@ -74,6 +74,8 @@ class ClientDatabaseProvisioner
                 $agraiMigration->up();
                 $agraiIncomeMigration = require database_path('migrations/client/0022_post_agrai_income_to_company_account.php');
                 $agraiIncomeMigration->up();
+                $cashCreditMigration = require database_path('migrations/client/0023_repair_cash_account_credit_vouchers.php');
+                $cashCreditMigration->up();
             });
         } finally {
             DB::purge('client_provisioning');

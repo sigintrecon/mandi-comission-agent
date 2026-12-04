@@ -131,10 +131,10 @@ class BillController extends Controller
             ->get(['a.id', 'a.code', 'a.name_ur', 'a.name_en',
                 'a.commission_pct', 'a.city']);
 
-        // Customer accounts (گاہک type)
+        // Customer and Cash accounts can both be selected on a Sale Maal line.
         $customers = $db->table('accounts as a')
             ->join('account_types as t', 't.id', '=', 'a.account_type_id')
-            ->where('t.name_en', 'Customer')
+            ->whereIn('t.name_en', ['Customer', 'Cash'])
             ->where('a.is_active', true)
             ->orderBy('a.name_ur')
             ->get(['a.id', 'a.code', 'a.name_ur', 'a.name_en', 'a.city']);
@@ -578,7 +578,7 @@ class BillController extends Controller
             ->join('account_types as types', 'types.id', '=', 'accounts.account_type_id')
             ->whereIn('accounts.id', collect($validated['lines'])->pluck('customer_account_id')->unique())
             ->where('accounts.is_active', true)
-            ->where('types.name_en', 'Customer')
+            ->whereIn('types.name_en', ['Customer', 'Cash'])
             ->pluck('accounts.id')
             ->map(fn ($id): int => (int) $id)
             ->all();

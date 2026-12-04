@@ -1827,6 +1827,7 @@ class ClientPortalRoutesTest extends TestCase
         DB::connection('client_portal')->table('account_types')->insert([
             ['id' => 1, 'name_en' => 'Customer'],
             ['id' => 2, 'name_en' => 'Party'],
+            ['id' => 3, 'name_en' => 'Cash'],
         ]);
         DB::connection('client_portal')->table('accounts')->insert([
             ['id' => 1, 'code' => 'C-1', 'account_type_id' => 1, 'is_active' => true, 'name_ur' => 'کسٹمر'],
@@ -1835,6 +1836,7 @@ class ClientPortalRoutesTest extends TestCase
             ['id' => 4, 'code' => '4009', 'account_type_id' => 2, 'is_active' => true, 'name_ur' => 'لگانا'],
             ['id' => 5, 'code' => '4011', 'account_type_id' => 2, 'is_active' => true, 'name_ur' => 'خرید و فروخت'],
             ['id' => 6, 'code' => '4010', 'account_type_id' => 2, 'is_active' => true, 'name_ur' => 'کمیشن'],
+            ['id' => 7, 'code' => 'CASH-1', 'account_type_id' => 3, 'is_active' => true, 'name_ur' => 'نقدی کھاتہ'],
         ]);
         DB::connection('client_portal')->table('account_roles')->insert([
             ['role_key' => 'difference', 'account_id' => 3],
@@ -1871,7 +1873,7 @@ class ClientPortalRoutesTest extends TestCase
                 'status' => 'pending',
                 'lines' => [[
                     'line_date' => '2026-01-03',
-                    'customer_account_id' => 1,
+                    'customer_account_id' => 7,
                     'item_id' => 1,
                     'nag' => 8,
                     'wazan' => '',
@@ -1889,6 +1891,7 @@ class ClientPortalRoutesTest extends TestCase
             'status' => 'pending',
         ], 'client_portal');
         $this->assertDatabaseHas('bill_lines', [
+            'customer_account_id' => 7,
             'nag' => 8,
             'lagana_amount' => 80,
             'cust_amount' => 37680,
@@ -1904,7 +1907,7 @@ class ClientPortalRoutesTest extends TestCase
             ->where('ledger_txn_id', $ledgerTransactionId)->sum('credit'));
         $this->assertDatabaseHas('ledger_entries', [
             'ledger_txn_id' => $ledgerTransactionId,
-            'account_id' => 1,
+            'account_id' => 7,
             'debit' => 37680,
             'credit' => 0,
         ], 'client_portal');
@@ -1927,7 +1930,7 @@ class ClientPortalRoutesTest extends TestCase
             'credit' => 80,
         ], 'client_portal');
         $this->assertSame(37680.0, (float) DB::connection('client_portal')->table('ledger_entries')
-            ->where('account_id', 1)->where('debit', '>', 0)->sum('debit'));
+            ->where('account_id', 7)->where('debit', '>', 0)->sum('debit'));
         $this->assertDatabaseHas('ledger_entries', [
             'ledger_txn_id' => $ledgerTransactionId,
             'account_id' => 6,
@@ -1943,6 +1946,8 @@ class ClientPortalRoutesTest extends TestCase
                 'search' => '1',
             ]))
             ->assertOk()
+            ->assertSee('<option value="نقدی کھاتہ">CASH-1</option>', false)
+            ->assertDontSee('<option value="CASH-1">', false)
             ->assertSee('value="customer_specific"', false);
 
         $this->withSession($session)
@@ -1955,9 +1960,9 @@ class ClientPortalRoutesTest extends TestCase
             'source_id' => $billId,
         ], 'client_portal');
         $this->assertSame(37680.0, (float) DB::connection('client_portal')->table('ledger_entries')
-            ->where('account_id', 1)->sum('debit'));
+            ->where('account_id', 7)->sum('debit'));
         $this->assertSame(37680.0, (float) DB::connection('client_portal')->table('ledger_entries')
-            ->where('account_id', 1)->sum('credit'));
+            ->where('account_id', 7)->sum('credit'));
         $this->assertSame(42300.0, (float) DB::connection('client_portal')->table('ledger_entries')
             ->where('account_id', 2)->sum('debit'));
         $this->assertSame(42300.0, (float) DB::connection('client_portal')->table('ledger_entries')

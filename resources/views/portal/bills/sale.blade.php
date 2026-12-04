@@ -262,8 +262,7 @@ tr:hover td{background:#138496}
             <input type="hidden" id="nl_cid">
             <datalist id="cust_list">
               @foreach($customers as $c)
-                <option value="{{ $c->code }}">{{ $c->name_ur }} ({{ $c->city }})</option>
-                <option value="{{ $c->name_ur }}">{{ $c->code }} ({{ $c->city }})</option>
+                <option value="{{ $c->name_ur }}">{{ $c->code }}</option>
               @endforeach
             </datalist>
           </div>

@@ -47,7 +47,7 @@ class VoucherController extends Controller
             ->orderBy('a.code')
             ->when($voucherType === 'agrai', function (Builder $query): void {
                 $query->join('account_types as at', 'at.id', '=', 'a.account_type_id')
-                    ->where('at.name_en', 'Customer');
+                    ->whereIn('at.name_en', ['Customer', 'Cash']);
             })
             ->select([
                 'a.id',
@@ -71,7 +71,7 @@ class VoucherController extends Controller
             ->leftJoin('accounts as m', 'm.id', '=', 'v.marfat_account_id')
             ->when($voucherType === 'agrai', function (Builder $query): void {
                 $query->join('account_types as at', 'at.id', '=', 'a.account_type_id')
-                    ->where('at.name_en', 'Customer')
+                    ->whereIn('at.name_en', ['Customer', 'Cash'])
                     ->where('a.is_active', true);
             })
             ->where('v.voucher_type', $voucherType)
@@ -115,7 +115,7 @@ class VoucherController extends Controller
             'exclude_voucher_id' => ['nullable', 'integer'],
         ]);
         $voucherType = $this->voucherType($request);
-        $this->ensureCustomerAccount($database, (int) $validated['account_id'], $voucherType);
+        $this->ensureAgraiAccount($database, (int) $validated['account_id'], $voucherType);
 
         $account = $database->table('accounts as a')
             ->join('account_types as at', 'at.id', '=', 'a.account_type_id')
@@ -126,6 +126,7 @@ class VoucherController extends Controller
                 'a.name_ur',
                 'a.opening_debit',
                 'a.opening_credit',
+                'at.name_en as account_type',
                 'at.normal_balance',
             ]);
         abort_if($account === null, 404);
@@ -143,9 +144,7 @@ class VoucherController extends Controller
             abort_unless($editableVoucherExists, 404);
         }
 
-        $companyIncomeAccountId = $voucherType === 'agrai'
-            ? $this->companyIncomeAccountId($database)
-            : null;
+        $companyIncomeAccountId = $this->companyIncomeAccountId($database);
         $entryQuery = $database->table('ledger_entries as e')
             ->join('ledger_txns as t', 't.id', '=', 'e.ledger_txn_id')
             ->leftJoin('vouchers as v', function (JoinClause $join): void {
@@ -155,7 +154,7 @@ class VoucherController extends Controller
             ->where(function (Builder $query) use ($account, $companyIncomeAccountId): void {
                 $query->where('e.account_id', $account->id);
 
-                if ($companyIncomeAccountId !== null) {
+                if ($companyIncomeAccountId !== null && $account->account_type !== 'Cash') {
                     $query->orWhere(function (Builder $agraiQuery) use ($account, $companyIncomeAccountId): void {
                         $agraiQuery->where('e.account_id', $companyIncomeAccountId)
                             ->where('v.voucher_type', 'agrai')
@@ -208,17 +207,21 @@ class VoucherController extends Controller
             $credit = (float) $entry->credit;
             $balance = round($balance + ($debit - $credit) * $balanceMultiplier, 2);
 
-            if ($entry->source_type !== 'voucher'
-                || $entry->voucher_type !== $voucherType
-                || $entry->voucher_status !== 'posted') {
+            if ($entry->source_type !== 'voucher' || $entry->voucher_status !== 'posted') {
                 continue;
             }
 
             $totalDebit = round($totalDebit + $debit, 2);
             $totalCredit = round($totalCredit + $credit, 2);
+
+            if ($entry->voucher_type !== $voucherType) {
+                continue;
+            }
+
             $ledgerEntries[] = [
                 'inv_no' => $entry->inv_no ?? $entry->source_id,
                 'date' => $entry->entry_date,
+                'voucher_type' => $entry->voucher_type,
                 'narration' => $entry->narration ?? $entry->transaction_narration,
                 'debit' => $debit,
                 'credit' => $credit,
@@ -231,6 +234,7 @@ class VoucherController extends Controller
                 'id' => (int) $account->id,
                 'code' => $account->code,
                 'name' => $account->name_ur,
+                'account_type' => $account->account_type,
                 'normal_balance' => $account->normal_balance,
             ],
             'total_debit' => $totalDebit,
@@ -272,7 +276,7 @@ class VoucherController extends Controller
         }
 
         abort_if($voucher === null, 404);
-        $this->ensureCustomerAccount($database, (int) $voucher->account_id, $voucherType);
+        $this->ensureAgraiAccount($database, (int) $voucher->account_id, $voucherType);
 
         $party = $database->table('accounts')
             ->where('id', $voucher->account_id)
@@ -306,7 +310,11 @@ class VoucherController extends Controller
             'amount' => ['required', 'numeric', 'gt:0'],
             'narration' => ['nullable', 'string', 'max:255'],
         ]);
-        $this->ensureCustomerAccount($database, (int) $validated['party_account_id'], $voucherType);
+        $partyAccountType = $this->ensureAgraiAccount(
+            $database,
+            (int) $validated['party_account_id'],
+            $voucherType,
+        );
 
         if ($voucherType !== 'agrai' && isset($validated['marfat_account_id'])) {
             if (! Schema::connection('client_portal')->hasColumn('accounts', 'marfat_account_id')) {
@@ -355,11 +363,18 @@ class VoucherController extends Controller
                     'party_account_id' => 'اگراہی واؤچر سے پہلے Company Income اکاؤنٹ ترتیب دیں۔',
                 ]);
             }
+        } elseif ($voucherType === 'credit' && $postingAccountId === (int) $cashAccountId) {
+            $postingAccountId = $this->companyIncomeAccountId($database) ?? 0;
+            if ($postingAccountId === 0) {
+                throw ValidationException::withMessages([
+                    'party_account_id' => 'نقدی کھاتے میں جمع رقم کے لیے Company Income اکاؤنٹ ترتیب دیں۔',
+                ]);
+            }
         }
 
         $isUpdate = isset($validated['voucher_id']);
 
-        $database->transaction(function () use ($database, $validated, $cashAccountId, $postingAccountId, $isUpdate, $voucherType): void {
+        $database->transaction(function () use ($database, $validated, $cashAccountId, $postingAccountId, $isUpdate, $voucherType, $partyAccountType): void {
             if ($isUpdate) {
                 $voucher = $database->table('vouchers')
                     ->where('id', $validated['voucher_id'])
@@ -412,7 +427,14 @@ class VoucherController extends Controller
                 }
             }
 
-            if (in_array($voucherType, ['credit', 'agrai'], true)) {
+            if ($voucherType === 'agrai' && $partyAccountType === 'Cash') {
+                $this->ledger->post(
+                    $database,
+                    $voucherId,
+                    $postingAccountId,
+                    (int) $validated['party_account_id'],
+                );
+            } elseif (in_array($voucherType, ['credit', 'agrai'], true)) {
                 $this->ledger->postCredit(
                     $database,
                     $voucherId,
@@ -471,24 +493,25 @@ class VoucherController extends Controller
         return $voucherType;
     }
 
-    private function ensureCustomerAccount(Connection $database, int $accountId, string $voucherType): void
+    private function ensureAgraiAccount(Connection $database, int $accountId, string $voucherType): ?string
     {
         if ($voucherType !== 'agrai') {
-            return;
+            return null;
         }
 
-        $isActiveCustomer = $database->table('accounts as a')
+        $accountType = $database->table('accounts as a')
             ->join('account_types as at', 'at.id', '=', 'a.account_type_id')
             ->where('a.id', $accountId)
             ->where('a.is_active', true)
-            ->where('at.name_en', 'Customer')
-            ->exists();
+            ->value('at.name_en');
 
-        if (! $isActiveCustomer) {
+        if (! in_array($accountType, ['Customer', 'Cash'], true)) {
             throw ValidationException::withMessages([
-                'party_account_id' => 'وصولی صرف فعال کسٹمر اکاؤنٹ میں درج کی جا سکتی ہے۔',
+                'party_account_id' => 'وصولی صرف فعال کسٹمر یا نقدی اکاؤنٹ میں درج کی جا سکتی ہے۔',
             ]);
         }
+
+        return $accountType;
     }
 
     private function companyIncomeAccountId(Connection $database): ?int
